@@ -1,4 +1,4 @@
-# Where this project stands — 21 August 2026
+# Where this project stands — 22 August 2026
 
 A living status document. [`README.md`](README.md) says what this is;
 [`HANDBOOK.md`](HANDBOOK.md) says how it works. **This file says what is broken
@@ -10,13 +10,14 @@ Every claim carries the command or log line it came from.
 
 ## The one-paragraph version
 
-Everything is deployed and working **except the model call**. The backend is
-live, the vector database holds 92 chunks and is readable, the extension talks
-to the deployment, navigation works, the admin console works. Asking a question
-fails, because **the Hugging Face container cannot open a TLS connection to
-Cloudflare's API**. That is a network-path problem between two third parties,
-not a defect in this code, and it is not fixable from inside the application.
-A decision about where the model runs is required before anything else matters.
+**The assistant answers.** The model blocker is fixed: Cloudflare's edge was
+unreachable from Hugging Face Spaces, so the provider moved to Hugging Face
+Inference Providers — a configuration change, no code. Live chat returns
+grounded answers in Arabic and English. What remains is not infrastructure:
+**the corpus is unverified and roughly a third of it is placeholder text**, the
+citation link map is joined on a key that no ingest path produces, and answers
+take 20–30 s against a 12 s target. It is testable end to end today; it is not
+ready to put in front of students.
 
 ---
 
@@ -28,217 +29,210 @@ https://mohawwad04-ritaj-rag.hf.space
 
 | Surface | State | Evidence |
 |---|---|---|
-| `/live` | `{"status":"live","state":"ready"}` | port bound in 1.2 s |
-| `/capabilities` `modes` | `live`, `navigation_ready`, `retrieval_ready`, `generation_ready`, `ready` — **all true** | live probe |
-| Vector database | Qdrant Cloud, AWS `us-east-1`, **92 chunks readable** | `retrieval_ready: true` |
-| Navigation | 4 reviewed destinations, AR + EN | `/v2/navigation/resolve` returns them |
-| Portal | React SPA at `/` | HTTP 200 |
-| `/privacy` | public URL for the Store listing | HTTP 200 |
+| `/live` | `{"status":"live","state":"ready"}` | HTTP 200 in 0.78 s |
+| `/capabilities` `modes` | all five true | live probe |
+| Vector database | Qdrant Cloud, AWS `us-east-1`, 92 chunks readable | `retrieval_ready: true` |
+| **Chat** | **HTTP 200, grounded, AR + EN** | 4 live calls, 22 Aug |
+| Navigation | 4 reviewed destinations, AR + EN | `/v2/navigation/resolve` |
 | Admin console | login works as `ritaj-admin` | session token issued |
-| Extension → live backend | **6/6 checks** | `node scripts/e2e_live.mjs` |
+| Extension → live backend | **6/6 checks**, chat `HTTP 200 (streamed)` | `node scripts/e2e_live.mjs` |
 
-Test suite: **406 backend**, **29 extension**, **20/20** Chromium E2E, **13/13**
-against the real Qdrant cluster, five policy gates green.
+Test suite: **415 backend**, **29 extension**, **20/20** Chromium E2E, **13/13**
+against the real Qdrant cluster.
 
----
-
-## 2. The blocker
-
-### Symptom
-
-```
-$ curl -X POST .../v2/chat -d '{"message":"test"}'
-HTTP 503 in 53.5s
-{"code":"LLM_UNAVAILABLE"}
-```
-
-### Cause, from the container's own log
-
-```
-LLM call failed (attempt 1/2): ConnectTimeout('_ssl.c:999: The handshake operation timed out')
-LLM call failed (attempt 2/2): ConnectTimeout('_ssl.c:999: The handshake operation timed out')
-POST /v2/chat -> LLM_TIMEOUT: ConnectTimeout(...)
-```
-
-The container cannot complete a **TLS handshake** to `api.cloudflare.com`. Both
-attempts fail identically.
-
-### The decisive measurement
-
-```
-/admin/usage  ->  neurons_used: 0.0 / 9000
-                  provider_calls: 0
-```
-
-**Zero provider calls, ever.** That counter has been live through every attempt
-since the first deploy. The Space has never once completed a request to
-Cloudflare — this is not intermittent, not a quota problem, and not slowness.
+**Policy gates: 4 of 5 green.** `check_corpus_policy.py --release` **exits 1
+with 276 findings** — every published chunk has no source URL, is not marked
+approved, and is absent from the artifact manifest. That is the gate working:
+the live corpus is exactly the material it exists to reject, published by
+explicit decision (§6). `check_operations.py` also exits 1 (13 unassigned
+duties). Calling these green would be the single most misleading line in this
+document.
 
 ---
 
-## 3. What was ruled out, and how
+## 2. The model blocker — resolved 22 August
 
-Listed because each of these was a plausible explanation that turned out to be
-wrong, and re-testing them costs time.
+### What it was
 
-| Hypothesis | Ruled out by |
+Every chat call died with `ConnectTimeout('_ssl.c:999: The handshake operation
+timed out')` after ~50 s, while retrieval against Qdrant Cloud worked from the
+same container.
+
+### The measurement that settled it
+
+`GET /admin/egress` (`src/ritaj/egress.py`) probes DNS, TCP and TLS as separate
+phases from inside the container, against a fixed target set. Run 22 Aug:
+
+| Target | Port | DNS | TCP | TLS |
+|---|---|---|---|---|
+| `api.cloudflare.com` | 443 | 4.2 ms | **2.3 ms OK** | **TIMEOUT at 10 s** |
+| `cloudflare.com` | 443 | 5.5 ms | **3.5 ms OK** | **TIMEOUT at 10 s** |
+| `pypi.org` | 443 | 3.6 ms | 2.2 ms OK | **28.4 ms OK** |
+| `router.huggingface.co` | 443 | 8.1 ms | 3.1 ms OK | **27.2 ms OK** |
+| Qdrant cluster (control) | 6333 | 3.9 ms | 3.3 ms OK | 36.5 ms OK |
+
+Three things follow, and two of them correct what this file said on 21 Aug:
+
+1. **Port 443 is not blocked.** Two unrelated hosts complete a handshake in
+   under 30 ms. The open question in the old §7 is answered.
+2. **It is not `api.cloudflare.com` specifically — it is Cloudflare's edge.**
+   `cloudflare.com` is a different host on different addresses (104.16.x vs
+   104.19.x) and fails identically.
+3. **TCP connects, then TLS hangs.** A firewall dropping packets would fail at
+   connect. Something accepts the connection in 2 ms and never completes the
+   handshake, which is why `httpx` reported it as a *connect* timeout and why
+   the TCP and TLS layers had never been told apart.
+
+**Disproved along the way:** `llm.py` calls `httpx.post()` at module level, so
+`trust_env` defaults to `True` and an injected `HTTPS_PROXY` would have rerouted
+the production path. No proxy variables are set, and the probes behave
+identically with `trust_env` on and off. The client was never the cause.
+
+### The fix
+
+Provider moved to Hugging Face Inference Providers. OpenAI-compatible, so it is
+three configuration values and **no code change**:
+
+```
+LLM_BASE_URL   https://router.huggingface.co/v1     (Space secret)
+LLM_MODEL      google/gemma-4-26B-A4B-it            (same model Cloudflare served)
+LLM_API_KEY    = HF_TOKEN
+```
+
+Verified live afterwards: 4 calls, all HTTP 200, all `grounding: grounded`,
+Arabic and English, `circuit: {open: false, consecutive_failures: 0}`.
+
+### Spend guard, rebuilt for the new provider
+
+Neurons are a Cloudflare unit; on this router they measure nothing, so
+`LLM_DAILY_NEURON_BUDGET=0` and `LLM_DAILY_CALL_CAP=20` replaces it.
+`LLM_DAILY_CALL_CAP` existed in `config.py` but was missing from
+`deploy_space.py`'s `SPACE_VARIABLES`, so it had never been deployable; added.
+
+Rates measured directly from the router's own `estimated_cost` field, solved
+from two calls of different shapes:
+
+```
+$0.070 / M input tokens      $0.340 / M output tokens
+-> $0.000382 per 4000-in / 300-out RAG answer
+```
+
+| | Capacity at that rate |
 |---|---|
-| The model is slow | Raising connect 5 s → 20 s changed nothing. The failure is at *handshake*, before any generation. |
-| The API key is wrong | The same key answers from a laptop: `/user/tokens/verify` returns active, and a real completion returns 1.85 neurons of usage. |
-| The account or model id is wrong | A full RAG answer was generated locally through the same code path — 846 chars EN, 743 chars AR, 6 sources each. |
-| The corpus or retrieval is broken | `retrieval_ready: true`, 92 chunks readable through the alias. |
-| Outbound network is blocked wholesale | The **same container reaches Qdrant Cloud on port 6333**. That is how retrieval works at all. |
-| CORS | The HF proxy is permissive and echoes every origin — see HANDBOOK §8. The extension reaches the backend fine, 6/6. |
-| Our timeout configuration | Now a setting (`LLM_CONNECT_TIMEOUT_SECONDS`, default 20 s) rather than a hard-coded 5 s. Correct fix, wrong cause. |
+| HF free (~$0.10/mo credit, **figure not independently verified**) | ~262 answers/month, ~8/day |
+| HF PRO, $9/mo (~$2.00 credit) | ~5,200 answers/month, ~175/day |
 
-**Conclusion:** `api.cloudflare.com` specifically refuses to complete a TLS
-handshake from Hugging Face Spaces' egress addresses. Neither side of that is
-under this project's control.
+The account is confirmed free (`whoami-v2`: `isPro: false`). Eight answers a day
+is a test budget, not a pilot budget. One answer can cost **two** provider calls
+— `generate.condense` runs on follow-ups.
 
 ---
 
-## 4. The three ways out
+## 3. What is now the critical path
 
-### Option A — Hugging Face Inference Providers
+### 3.1 The corpus is unverified, and a third of it is placeholder
 
-Verified working with the existing token, from this machine:
+`data/corpus/unverified-2026-08-20/`, currently serving:
 
-```
-router.huggingface.co/v1     132 models visible
-google/gemma-4-26B-A4B-it    the SAME model Cloudflare serves
-a real completion            works, and returns NO reasoning_content
-                             (0 chars, vs ~70% of output on Cloudflare)
-```
+- **31 of 92 chunks (34%) carry explicit `(SAMPLE — verify …)` markers.**
+  "Unverified" reads as *not yet checked*; this is *placeholder by
+  construction*.
+- The manifest records **no provenance at all**: `"documents": 0`,
+  `"sources": []`, and `sources_sha256` is
+  `e3b0c44298fc…b855` — the SHA-256 of the empty string. `publish()` derives
+  that hash from `sources`, which the `--dev` path passes empty. The one durable
+  record of what went in records nothing, and `/capabilities` serves that empty
+  hash to every client as if it were a checksum.
+- Both clients show a permanent banner, in Arabic and English. That is the only
+  thing making this honest.
 
-OpenAI-compatible, so **zero code changes** — three config values. It is also
-HF → HF, so reachability is near-certain.
+One real Ritaj page removes the banner — `https://ritaj.birzeit.edu/academic-calendar`
+through HANDBOOK §5.
 
-**The catch is capacity.** Free HF accounts receive **$0.10 per month** of
-Inference credit.
+### 3.2 Citation links are joined on a key nothing produces
 
-| | Free capacity |
-|---|---|
-| Cloudflare | 10,000 neurons/**day** → ~6,000–15,000 answers/month |
-| HF free | $0.10/**month** → **~200 answers/month** |
-| HF PRO, $9/mo | $2.00/month → ~4,000 answers/month |
+`data/links.yaml` is keyed by filename-with-extension (`tuition_and_fees.md`).
+Neither ingest path ever writes that:
 
-At ~$0.00049 per RAG answer (4,000 in / 300 out at the provider's published
-rate), free HF is about **seven answers a day**. A demo budget, not a pilot.
+- `ingest.py:187` (production) — `"source": source.id` → `academic-calendar-en`
+- `ingest.py:286` (dev/directory) — `"source": path.stem` → `tuition_and_fees`
 
-### Option B — Move the app to Oracle Always Free
-
-Keeps Cloudflare's capacity, still $0. **Investigated on 21 Aug and it is a
-bigger job than it appears.**
-
-| Question | Finding |
-|---|---|
-| Base image on ARM64? | ✅ multi-arch; `linux/arm64/v8` is in the pinned digest |
-| Does an ARM torch wheel exist? | ✅ plain `torch==2.13.0` on the PyTorch CPU index |
-| **Does the current lock install on ARM?** | ❌ **no** |
-| **Can it be fixed with the current tooling?** | ❌ **not cleanly** |
-
-The obstruction is specific. On x86 the CPU index serves `torch==2.13.0+cpu`; on
-ARM the same index serves `torch==2.13.0` — **different versions from one
-source**. `uv`'s universal resolver picks one version per source. Three marker
-configurations were tried:
+Measured with `links.links_for()`:
 
 ```
-sys_platform == 'linux'                    -> resolves +cpu for ARM. Does not exist.
-linux and x86_64                           -> ARM falls to PyPI and pulls ~2 GB of
-                                              nvidia CUDA libraries, which DO publish
-                                              aarch64 builds. On a CPU-only box.
-both arches -> pytorch-cpu index            -> resolves +cpu for both again.
+live dev-corpus metadata  -> []
+a future approved corpus  -> []
+test-style ".md" key      -> the link
 ```
 
-`uv export` has no `--python-platform`, so the usual escape hatch — one lock file
-per architecture — is not directly available either.
+Live answers confirm it: `sources: 6, links: 0` on every call. `tests/test_links.py`
+passes because it builds its own map with `.md` keys, so it tests the selection
+algorithm and never the join. `links.yaml`'s own header states the contract that
+broke — *"ingest.build_index, which sets meta["source"] = path.name"* — and the
+code says `path.stem`.
 
-Reaching Oracle therefore requires **one** of:
+**Approving a real source will not fix this**: `sources.yaml` ids
+(`academic-calendar-en`) share no namespace with the link map
+(`academic_calendar_fall_2025_2026.md`). Fix it *before* the first approval, and
+gate link attachment on `manifest.verified` in the same change — otherwise the
+first thing the fix does is decorate SAMPLE text with an official-looking
+`birzeit.edu` URL. Right now the dead join is the only thing preventing that.
 
-- two independently generated lock files with a Dockerfile that selects on
-  `TARGETARCH` — giving up the single-lock reproducibility guarantee;
-- accepting ~2 GB of CUDA libraries on a machine with no GPU;
-- dropping `--require-hashes` on ARM, i.e. the tamper-evidence property.
+### 3.3 Latency is 2–3× the target
 
-On top of two gates outside anyone's control: **Oracle Always Free A1 capacity is
-frequently unavailable** (`Out of host capacity` is the most-reported problem
-with that tier), and **Oracle requires a credit card** for identity verification.
-
-### Option C — Investigate the Cloudflare block
-
-Cannot be done from outside either network. May not be fixable at all: if
-Cloudflare's edge is refusing datacenter ranges, no configuration on this side
-changes it.
+Four live calls, 22 Aug: **42.6 s** (cold), **19.7 s**, **29.9 s**, **23.4 s**.
+The target is p95 ≤ 12 s. Hugging Face's proxy returns 502 at ~53 s, so the cold
+call has roughly ten seconds of headroom. n=4 **cannot establish a p95** — this
+is a signal that the target is missed, not a measurement of by how much. The
+router itself answered a bare completion in 1.3 s from a laptop, so the time is
+being spent inside the container (embed + rerank on `cpu-basic`), not at the
+provider.
 
 ---
 
-## 5. The recommendation, and why
+## 4. Everything else outstanding
 
-**Run Option A as a test before committing to Option B.**
-
-Not as a destination — as *information*. It costs one deploy and answers the
-question that decides everything else:
-
-- **If HF works from the Space**, the block is Cloudflare-specific. The cheapest
-  real fix becomes **HF PRO at $9/month** — 4,000 answers/month, no migration, no
-  ARM dependency surgery, no CUDA, no capacity lottery. And there is a live,
-  answering chatbot the same afternoon.
-- **If HF also fails**, HF egress is broken generally, Option B is genuinely
-  necessary, and the ARM work is done knowing it is required rather than hoped.
-
-Either result makes the Oracle decision better-informed. Doing Option B first
-risks a weekend of dependency work for a free tier that may not provision.
-
-**Awaiting a decision on this.**
-
----
-
-## 6. Everything else outstanding
-
-Unchanged by the above; see [`HANDBOOK.md`](HANDBOOK.md) §10 for the ordered list.
-
-- **The corpus is unverified.** Currently serving the quarantined material by
-  explicit operator decision, recorded in the manifest. Both clients show a
-  persistent banner in Arabic and English. One real Ritaj page removes it —
-  `https://ritaj.birzeit.edu/academic-calendar` through HANDBOOK §5.
 - **Three credentials need rotating** — Cloudflare, Hugging Face and Qdrant, all
   pasted into a chat transcript. The Qdrant key decodes to `"access":"m"`, full
-  manage rights.
+  manage rights. **Note the new coupling:** `LLM_API_KEY` is now `HF_TOKEN`, so
+  rotating the HF token breaks deployment *and* inference together.
 - **Store screenshots are dated 6 July** and predate the redesign entirely.
 - **13 unassigned duties and undrilled rollbacks** — `check_operations.py` exits 1.
 - **`release` branch is unprotected.**
 - **No accuracy number exists** for this product: `answerable 0/100`,
-  `calendar 0/25`.
+  `calendar 0/25`. Now unblocked — the model answers, so the evaluation can run.
+- **`Dockerfile:60` copies `src` before the model bake at line 69**, so any
+  source edit re-downloads the embedder and reranker (~4 GB). Moving the bake
+  above `COPY src` — it depends only on the lock layer — turns a source change
+  from a long rebuild into a short one.
 
 ---
 
-## 7. Not verified by anyone
+## 5. Not verified by anyone
 
-- Whether Hugging Face Spaces can reach *any* external HTTPS host on 443, or
-  whether Cloudflare is a special case. **Option A's deploy answers this.**
+- The **$0.10/month** free Inference credit. The per-token rates and the free
+  account are measured; the credit figure is taken from Hugging Face's
+  documentation and was not confirmed against this account's balance.
+- **Latency as a distribution.** Four samples cannot establish a p95.
 - Three consecutive cold starts.
-- Latency as a distribution. Two samples — 9.7 s and 12.2 s for a complete
-  answer against a p95 ≤ 12 s target — cannot establish a p95.
 - `scan_pii` against real Ritaj markup.
-- Whether Oracle A1 capacity is available in the relevant region.
-- Whether a re-locked ARM dependency set actually builds and runs.
+- Whether the Cloudflare edge block is permanent, region-specific or transient.
+  It was measured once, from one container. Nothing here says it will still be
+  true next week — only that it is not this project's to fix.
+- Whether Oracle A1 capacity is available, and whether a re-locked ARM
+  dependency set builds. **No longer on the critical path** — Option B was
+  investigated on 21 Aug and is now unnecessary.
 
 ---
 
-## 8. What changed on 20–21 August
+## 6. What changed on 20–22 August
 
-For anyone returning to this after a gap.
-
-- Deployed from scratch: the Space had been dead since 6 July with
-  `Launch timed out, workload was not healthy after 30 min`.
-- Connected Qdrant Cloud and verified the publish/alias/rollback path 13/13
-  against the real cluster.
-- Approved four navigation destinations; `/hemis/courses` was confirmed not to
-  load and stays disabled.
+- Deployed from scratch after the Space had been dead since 6 July.
+- Connected Qdrant Cloud; verified publish/alias/rollback 13/13 against the real
+  cluster.
+- Approved four navigation destinations; `/hemis/courses` stays disabled.
 - Published the unverified corpus with a banner, by explicit decision.
-- Fixed, among others: a traversal check that never fired, Arabic punctuation
-  breaking intent matching, `tabs.query` needing a permission the extension does
-  not request, a deploy that had never staged `requirements.lock.txt`, a
-  vacuously-passing corpus gate, `/admin/points` returning 500 on every fresh
-  deployment, and a readiness check that was blind to the Qdrant alias.
 - Consolidated sixteen planning documents into `README.md` + `HANDBOOK.md`.
+- **22 Aug:** added `GET /admin/egress`, measured the network path, moved the
+  provider to Hugging Face, replaced the neuron budget with a call cap, and got
+  the assistant answering live in both languages.

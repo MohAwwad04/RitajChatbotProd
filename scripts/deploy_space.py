@@ -205,6 +205,10 @@ SPACE_SECRETS = [
 SPACE_VARIABLES = [
     "ENVIRONMENT", "STARTUP_INIT", "ALLOW_INDEX_BUILD_ON_BOOT",
     "LLM_MODEL", "LLM_DAILY_NEURON_BUDGET",
+    # A call cap is the only spend guard that means anything on a provider
+    # that does not bill in neurons; config.py has always read it, but it was
+    # missing here, so it could not be deployed.
+    "LLM_DAILY_CALL_CAP",
     "LLM_CONNECT_TIMEOUT_SECONDS", "LLM_READ_TIMEOUT_SECONDS",
     "MAX_CONCURRENT_GENERATIONS", "TRUSTED_PROXY_COUNT",
     "QDRANT_MODE", "QDRANT_COLLECTION_ALIAS", "QDRANT_PATH",
