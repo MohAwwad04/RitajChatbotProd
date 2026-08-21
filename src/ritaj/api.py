@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import (
     about, adminauth, answer_checks, bodylimit, bootstrap, budget, chatlog, citations, config,
-    corpus, errors, evaluation, generate, grounding, guardrails, ingest, links, llm,
+    corpus, egress, errors, evaluation, generate, grounding, guardrails, ingest, links, llm,
     navigation, ratelimit, readiness, redact, runtime_config, source_policy,
     vectorstore, viz,
 )
@@ -659,6 +659,25 @@ def admin_log(limit: int = 200):
     operator usually wants, and the one that stays meaningful in either mode.
     """
     return {"entries": chatlog.recent(limit), "summary": chatlog.summary()}
+
+
+@app.get("/admin/egress", dependencies=_ADMIN)
+def admin_egress():
+    """Which layer of the outbound network path works, from inside this container.
+
+    Answers the question the deployed evidence could not: chat dies with a TLS
+    handshake timeout to the provider while retrieval succeeds against Qdrant —
+    but those two connections differ in host *and* port, so neither variable was
+    isolated. This probes DNS/TCP/TLS separately against a fixed set of hosts on
+    both ports, and runs each HTTPS target through httpx with the environment
+    trusted and ignored, because `llm.py` calls `httpx.post()` with the default
+    `trust_env=True` and would silently obey an injected proxy.
+
+    Targets come from configuration and a fixed list — never from the request.
+    No credential is sent anywhere, so this costs no provider quota. See
+    `egress.py` for what each target rules out.
+    """
+    return egress.run()
 
 
 @app.get("/admin/usage", dependencies=_ADMIN)
