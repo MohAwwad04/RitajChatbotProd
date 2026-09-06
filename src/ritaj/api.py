@@ -24,10 +24,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import (
-    about, adminauth, answer_checks, bodylimit, bootstrap, budget, chatlog, citations, config,
+    adminauth, answer_checks, bodylimit, bootstrap, budget, chatlog, citations, config,
     corpus, egress, errors, evaluation, generate, grounding, guardrails, ingest, links, llm,
-    navigation, ratelimit, readiness, redact, runtime_config, source_policy,
-    vectorstore, viz,
+    navigation, product_info, ratelimit, readiness, redact, runtime_config, source_policy,
+    timing, vectorstore, viz,
 )
 from .config import settings
 from .generate import answer, answer_stream, repair
@@ -286,22 +286,42 @@ async def _public_error_handler(request: Request, exc: errors.PublicError):
 
 
 def _admit(request: Request, req: ChatRequest) -> str:
-    """Everything that must hold before a question costs anything. Returns the id.
+    """Everything that must hold before the REQUEST is accepted. Returns the id.
 
-    Order is deliberate — each check is cheaper than the next, and each refuses
-    with a code the client can act on:
+    Split from provider admission on purpose (QA remediation, Phase 2). This
+    used to check the daily LLM budget too, which meant an exhausted quota
+    refused things that spend no provider tokens at all: the creator answer, a
+    safe scope refusal, a retrieval abstention, and the navigation action a
+    student most needs when the assistant cannot answer. QA case r2-10 is what
+    that looks like from the student's side — the round stopped dead, and the
+    page finder was never offered.
+
+    What is left here is what must hold for ANY request, cheapest first:
       readiness  → the service can answer at all
       rate limit → this caller has had its share (429 + Retry-After)
-      budget     → today's provider allowance is spent (429, resets at UTC midnight)
-    The concurrency cap is taken later, around generation itself, so a request
-    that will be refused doesn't occupy a slot while being refused.
+
+    Provider admission — budget, circuit breaker, concurrency — is taken later,
+    next to the call that actually spends money. See `_require_provider()`.
     """
     _require_ready()
     # Resolved through the configured trusted-proxy chain, not taken raw from
     # X-Forwarded-For — see ratelimit.client_ip.
     ratelimit.check(ratelimit.client_ip(request), req.session_id)
-    budget.check()
     return getattr(request.state, "request_id", "")
+
+
+def _require_provider() -> None:
+    """Refuse before a path that will reach the metered provider.
+
+    A cheap pre-flight, not the enforcement: `llm.chat()` and `llm.chat_stream()`
+    reserve the budget atomically immediately before every provider attempt, and
+    that is what actually holds under concurrency and under a request that makes
+    two calls. This exists so the refusal arrives *before* the SSE stream opens
+    and before any `sources` event is sent — a 429 discovered halfway through a
+    response is how a client ends up rendering an error next to a half-drawn
+    answer.
+    """
+    budget.check()
 
 
 def _require_ready() -> None:
@@ -312,8 +332,22 @@ def _require_ready() -> None:
     start the service is *temporarily* unable to answer, which is different from
     being broken, and different again from not listening at all.
     """
-    if readiness.is_ready() or not settings.startup_init:
+    if not settings.startup_init:
+        return  # tests and CLI tools: this process is not serving a real corpus
+
+    # The ready path is gated again on the artifact itself. Boot already refuses
+    # to initialize on a corpus the policy will not serve, so reaching here
+    # means the process became ready some *other* way — a warm restart that
+    # skipped the restore, an in-process rebuild, an admin retrain, a CURRENT
+    # pointer edited under a running service. "May this artifact answer
+    # students?" is a property of the artifact, not of how far boot got, so it
+    # is asked at answer time and fails closed.
+    if readiness.is_ready():
+        refusal = corpus.serving_problem()
+        if refusal:
+            raise errors.NO_CORPUS(detail=refusal)
         return
+
     state = readiness.state()
     if state in ("starting", "initializing"):
         raise errors.INITIALIZING(detail=f"state={state}", retry_after=10)
@@ -486,17 +520,28 @@ def _capability_modes() -> dict:
                        breaker nor the daily budget is refusing calls.
     """
     navigation_ready = any(a.enabled for a in navigation.load_registry().values())
-    retrieval_ready = readiness.is_ready()
+    # Retrieval is only "ready" if what it would retrieve is allowed to answer.
+    # A store full of withdrawn chunks is technically queryable and must still
+    # report not-ready, or the portal tells a student factual chat works while
+    # every question comes back NO_CORPUS.
+    retrieval_ready = readiness.is_ready() and not (
+        settings.startup_init and corpus.serving_problem()
+    )
     # A missing key is the honest "not configured" case: production refuses to
     # start without one, but development and a mis-set Space would both reach
     # here, and a client should be told generation is unavailable rather than
     # discovering it one 500 at a time.
-    generation_ready = bool(settings.llm_api_key) and llm.circuit_state() != "open"
-    if generation_ready:
-        try:
-            budget.check()
-        except errors.PublicError:
-            generation_ready = False
+    #
+    # `circuit_state()` returns a dict — {"open": bool, "consecutive_failures":
+    # int}. This line compared it to the string "open", which is never equal to
+    # a dict, so an open circuit reported generation as READY: the portal said
+    # the assistant was working while every question failed immediately with
+    # LLM_UNAVAILABLE. Read the field.
+    generation_ready = (
+        bool(settings.llm_api_key)
+        and not llm.circuit_state()["open"]
+        and budget.available()
+    )
     return {
         "live": True,
         "navigation_ready": navigation_ready,
@@ -834,13 +879,17 @@ def chat(req: ChatRequest, request: Request):
     request_id = _admit(request, req)
     _log = dict(user=req.user, session=req.session_id, client=req.client,
                 request_id=request_id)
-    # "Who made this?" — a fixed credit answer with team photos, no retrieval/LLM.
-    if about.match(req.message):
-        ans = about.response(req.message)
-        chatlog.record(req.message, ans, verdict="about", **_log)
+    # Facts about the product itself — identity, audience, official status, who
+    # made it. Deterministic, bilingual, no retrieval and no provider call, so
+    # these keep answering with the quota spent and no corpus approved. See
+    # product_info.py for why identity is a constant and not a generation.
+    info = product_info.response(req.message)
+    if info:
+        chatlog.record(req.message, info["answer"], verdict=info["intent"], **_log)
         return {
-            "answer": ans, "repaired": False, "sources": [],
-            "grounding": {"verdict": "about"}, "links": [], "images": about.IMAGES,
+            "answer": info["answer"], "repaired": False, "sources": [],
+            "grounding": {"verdict": info["intent"]}, "links": [],
+            "images": info["images"],
         }
     # Input guardrail: decline out-of-scope / personal-without-auth / harmful
     # before spending a retrieval + LLM call on them.
@@ -864,22 +913,37 @@ def chat(req: ChatRequest, request: Request):
     # Conversation memory: retrieval sees a standalone rewrite of follow-ups;
     # generation sees the actual prior turns.
     history = _bounded_history(req)
-    query = generate.condense(req.message, history)
-    passages = retrieve(query)
+    # One stopwatch for the whole request, started before the first stage that
+    # can be slow. The old one started AFTER condense and retrieve had run, so
+    # `latency_ms` never included the embedding, the search or the rerank — the
+    # stages that turned out to be worth measuring.
+    profile = timing.Profile()
+    with profile.span("condense"):
+        query = generate.condense(req.message, history)
+    with profile.span("retrieve"):
+        passages = retrieve(query, profile=profile)
     if not passages:
         return _abstain(req.message, _log)
+    # Provider admission, taken HERE and not at request admission. Everything
+    # above this line — the product-info answers, the scope refusal, the
+    # navigation offer, and the no-sources abstention — costs no provider tokens
+    # and must keep working with the day's quota spent. Everything below reaches
+    # the provider.
+    _require_provider()
     # Untrusted-source defense: flag AND redact instruction-override spans so the
     # model never sees them; generate + ground against the sanitized text.
-    clean, injection = guardrails.sanitize(passages)
-    started = time.monotonic()
-    with ratelimit.generation_slot():
-        draft = answer(req.message, clean, history)
+    with profile.span("sanitize"):
+        clean, injection = guardrails.sanitize(passages)
+    with profile.span("generate"):
+        with ratelimit.generation_slot():
+            draft = answer(req.message, clean, history)
     # Ground-check the text the student actually sees, not the pre-repair draft.
-    final, report, repaired = generate.finalize(draft, clean, req.message)
+    with profile.span("finalize"):
+        final, report, repaired = generate.finalize(draft, clean, req.message)
     chatlog.record(req.message, final, verdict=report.get("verdict"),
                    repaired=repaired, injection=injection["detected"],
                    sources=[m.get("source") for _, m in passages],
-                   latency_ms=(time.monotonic() - started) * 1000, **_log)
+                   latency_ms=profile.total_ms, stages=profile.snapshot(), **_log)
     # Build the page links from the cited (raw) text first, then strip the [n]
     # markers from what the student actually sees.
     page_links = links.links_for(passages, final)
@@ -893,8 +957,9 @@ def chat(req: ChatRequest, request: Request):
         # whole still misleads.
         "checks": answer_checks.run(final, passages, report),
         "injection": injection,
-        # Deterministic page links for the cited docs (citation-aware; built from
-        # data/links.yaml, never emitted by the model).
+        # The page link for the cited doc, taken from that chunk's own stored
+        # canonical URL and re-validated against the source policy. Never
+        # emitted by the model, and no longer a second map to keep in step.
         "links": page_links,
         # Reviewed navigation action, or absent. Never a model-produced URL.
         **({"navigation": nav} if (nav := _navigation_for(req, passages)) else {}),
@@ -952,11 +1017,17 @@ def chat_stream_route(req: ChatRequest, request: Request):
             slot.release()
 
     def _stream_events():
-        # "Who made this?" — fixed credit answer + team photos, then stop.
-        if about.match(req.message):
-            ans = about.response(req.message)
-            chatlog.record(req.message, ans, verdict="about", **_log)
-            yield f"data: {json.dumps({'type': 'about', 'answer': ans, 'images': about.IMAGES})}\n\n"
+        # Product facts (identity / audience / official status / creator):
+        # deterministic, bilingual, no provider call. Emitted as the `about`
+        # event, which every published client already renders as a complete
+        # answer, so this needs no client release to work.
+        info = product_info.response(req.message)
+        if info:
+            chatlog.record(req.message, info["answer"], verdict=info["intent"], **_log)
+            yield ("data: " + json.dumps({
+                "type": "about", "answer": info["answer"],
+                "images": info["images"], "intent": info["intent"],
+            }) + "\n\n")
             yield f"data: {done}\n\n"
             return
         # Blocked input: send the decline as the answer and stop — no retrieval.
@@ -973,8 +1044,11 @@ def chat_stream_route(req: ChatRequest, request: Request):
         # Conversation memory: retrieval sees a standalone rewrite of follow-ups;
         # generation sees the actual prior turns.
         history = _bounded_history(req)
-        query = generate.condense(req.message, history)
-        passages = retrieve(query)
+        profile = timing.Profile()
+        with profile.span("condense"):
+            query = generate.condense(req.message, history)
+        with profile.span("retrieve"):
+            passages = retrieve(query, profile=profile)
         if not passages:
             # Nothing cleared the abstention floor. Emit the decline as the
             # answer and stop — no LLM call, so an unanswerable question costs
@@ -983,9 +1057,21 @@ def chat_stream_route(req: ChatRequest, request: Request):
             yield f"data: {json.dumps({'type': 'blocked', 'category': 'no_sources', 'answer': result['answer']})}\n\n"
             yield f"data: {done}\n\n"
             return
+        # Provider admission, before the first content event. A refusal
+        # discovered after `sources` has been sent is how a client ends up
+        # rendering an error beside a half-drawn answer — QA case r1-12, where
+        # the quota message appeared next to the previous answer's content.
+        try:
+            _require_provider()
+        except errors.PublicError as exc:
+            log.warning("chat stream refused before opening: %s", exc)
+            yield f"data: {json.dumps({'type': 'error', **exc.public()})}\n\n"
+            yield f"data: {done}\n\n"
+            return
         yield f"data: {json.dumps({'type': 'sources', 'sources': _sources(passages)})}\n\n"
         # Flag AND redact instruction-override spans before they reach the model.
-        clean, injection = guardrails.sanitize(passages)
+        with profile.span("sanitize"):
+            clean, injection = guardrails.sanitize(passages)
         if injection["detected"]:
             yield f"data: {json.dumps({'type': 'injection', 'injection': injection})}\n\n"
         try:
@@ -1002,13 +1088,21 @@ def chat_stream_route(req: ChatRequest, request: Request):
             for shown in citations.strip_stream(raw_deltas()):
                 if first:
                     readiness.mark("first_token")
+                    # Time to first token is what the student actually waits
+                    # through; everything after it arrives while they are
+                    # already reading. Measured separately from the total for
+                    # that reason.
+                    profile.mark("first_token")
                     first = False
                 yield f"data: {json.dumps({'type': 'token', 'text': shown})}\n\n"
+            profile.mark("last_token")
             draft = "".join(parts)
             # finalize() re-checks the repaired text, so the verdict sent to the
             # client describes what the client will display.
-            final, report, repaired = generate.finalize(draft, clean, req.message)
-            checks = answer_checks.run(final, passages, report)
+            with profile.span("finalize"):
+                final, report, repaired = generate.finalize(draft, clean, req.message)
+            with profile.span("checks"):
+                checks = answer_checks.run(final, passages, report)
             yield f"data: {json.dumps({'type': 'grounding', 'grounding': report, 'checks': checks})}\n\n"
             # The draft was already streamed; if the guardrail rejected it, tell
             # the client to swap in the safe (citation-free) text.
@@ -1022,8 +1116,14 @@ def chat_stream_route(req: ChatRequest, request: Request):
             action = _navigation_for(req, passages)
             if action:
                 yield f"data: {json.dumps({'type': 'navigation', 'action': action})}\n\n"
+            # The streamed route recorded no latency at all — which is why 881
+            # of 888 logged interactions had none, on the route the extension
+            # uses. It records both now, and the stage breakdown with them.
             chatlog.record(req.message, final, verdict=report.get("verdict"),
-                           repaired=repaired, injection=injection["detected"], **_log)
+                           repaired=repaired, injection=injection["detected"],
+                           sources=[m.get("source") for _, m in passages],
+                           latency_ms=profile.total_ms, stages=profile.snapshot(),
+                           **_log)
         except errors.PublicError as exc:
             # A clean error event rather than aborting the socket (which the
             # browser surfaces as an opaque "Failed to fetch"). The student gets

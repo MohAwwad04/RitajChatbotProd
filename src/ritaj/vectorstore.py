@@ -13,6 +13,7 @@ the original id, the chunk text, and metadata in the payload.
 trace already expect (lower = closer), independent of the backend.
 """
 
+import logging
 import uuid
 from functools import lru_cache
 
@@ -21,6 +22,8 @@ from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from . import config
 from .config import settings
+
+log = logging.getLogger("ritaj.vectorstore")
 
 
 @lru_cache(maxsize=1)
@@ -113,10 +116,50 @@ def upsert(
 
 def query(embedding: list[float], k: int) -> list[tuple[str, float]]:
     """Top-k as (chunk_id, cosine_distance), nearest first."""
-    res = client().query_points(
-        read_collection(), query=embedding, limit=k, with_payload=True
-    ).points
-    return [(p.payload["chunk_id"], 1.0 - p.score) for p in res]
+    return query_many([embedding], k)[0]
+
+
+def query_many(embeddings: list[list[float]], k: int) -> list[list[tuple[str, float]]]:
+    """One search per embedding, in ONE request. Results keep the input order.
+
+    A question can expand to two searches, and running them as two calls means
+    two round trips to Qdrant Cloud, in series, in front of the first token the
+    student sees. `query_batch_points` is the same work in one request.
+
+    Falls back to sequential `query_points` if the installed client predates the
+    batch API — the retrieval path must not become dependent on a client version
+    for a latency optimisation.
+    """
+    if not embeddings:
+        return []
+
+    batch = getattr(client(), "query_batch_points", None)
+    if batch is not None and len(embeddings) > 1:
+        try:
+            from qdrant_client.models import QueryRequest  # noqa: PLC0415
+
+            responses = batch(
+                read_collection(),
+                requests=[
+                    QueryRequest(query=emb, limit=k, with_payload=True)
+                    for emb in embeddings
+                ],
+            )
+            return [
+                [(p.payload["chunk_id"], 1.0 - p.score) for p in response.points]
+                for response in responses
+            ]
+        except Exception:  # noqa: BLE001 — a slower correct answer beats no answer
+            log.warning("batched query failed; falling back to sequential search",
+                        exc_info=True)
+
+    out = []
+    for emb in embeddings:
+        points = client().query_points(
+            read_collection(), query=emb, limit=k, with_payload=True
+        ).points
+        out.append([(p.payload["chunk_id"], 1.0 - p.score) for p in points])
+    return out
 
 
 def get_all() -> list[dict]:

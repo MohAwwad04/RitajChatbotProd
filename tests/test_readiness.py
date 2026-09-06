@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from ritaj import errors, llm, readiness
+from fakes import patch_client
 
 
 def _client():
@@ -182,7 +183,7 @@ def test_chat_retries_once_on_transient_failure(monkeypatch):
             raise httpx.ConnectError("connection reset")
         return _ok_response("recovered")
 
-    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    patch_client(monkeypatch, post=fake_post)
     monkeypatch.setattr(llm, "_sleep_before_retry", lambda _a: None)
 
     assert llm.chat([{"role": "user", "content": "hi"}]) == "recovered"
@@ -198,7 +199,7 @@ def test_chat_does_not_retry_a_client_error(monkeypatch):
         return httpx.Response(400, text="bad model id",
                               request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    patch_client(monkeypatch, post=fake_post)
     with pytest.raises(errors.PublicError) as exc:
         llm.chat([{"role": "user", "content": "hi"}])
     assert len(calls) == 1
@@ -217,7 +218,7 @@ def test_circuit_opens_after_repeated_failures_and_fails_fast(monkeypatch):
     def always_fail(url, **kw):
         raise httpx.ConnectError("provider down")
 
-    monkeypatch.setattr(llm.httpx, "post", always_fail)
+    patch_client(monkeypatch, post=always_fail)
     monkeypatch.setattr(llm, "_sleep_before_retry", lambda _a: None)
 
     for _ in range(3):  # 2 attempts each -> 6 consecutive failures
@@ -230,7 +231,7 @@ def test_circuit_opens_after_repeated_failures_and_fails_fast(monkeypatch):
     def must_not_be_called(url, **kw):  # pragma: no cover - asserts absence
         raise AssertionError("called the provider while the circuit was open")
 
-    monkeypatch.setattr(llm.httpx, "post", must_not_be_called)
+    patch_client(monkeypatch, post=must_not_be_called)
     with pytest.raises(errors.PublicError) as exc:
         llm.chat([{"role": "user", "content": "hi"}])
     assert exc.value.code == "LLM_UNAVAILABLE"
@@ -262,7 +263,7 @@ def test_stream_is_not_retried_after_a_token_was_emitted(monkeypatch):
         attempts.append(url)
         return FakeStream(len(attempts))
 
-    monkeypatch.setattr(llm.httpx, "stream", fake_stream)
+    patch_client(monkeypatch, stream=fake_stream)
     monkeypatch.setattr(llm, "_sleep_before_retry", lambda _a: None)
 
     out = []
@@ -308,7 +309,7 @@ def test_stream_retries_when_nothing_was_emitted_yet(monkeypatch):
         attempts.append(url)
         return FailingStream() if len(attempts) == 1 else GoodStream()
 
-    monkeypatch.setattr(llm.httpx, "stream", fake_stream)
+    patch_client(monkeypatch, stream=fake_stream)
     monkeypatch.setattr(llm, "_sleep_before_retry", lambda _a: None)
 
     assert list(llm.chat_stream([{"role": "user", "content": "hi"}])) == ["ok"]

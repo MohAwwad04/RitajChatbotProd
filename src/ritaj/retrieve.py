@@ -17,9 +17,9 @@ pairs — so generate.py and api.py don't need to know how retrieval works.
 import re
 from datetime import date, datetime, timezone
 
-from . import bm25, readiness, runtime_config, vectorstore
-from .embeddings import embed_query
-from .rerank import rerank, rerank_scored
+from . import bm25, intent, readiness, runtime_config, timing, vectorstore
+from .embeddings import embed_queries, embed_query
+from .rerank import best_scores, rerank, rerank_scored
 
 # These are tunable from the /admin calibration tab (runtime_config):
 #   candidates      — width of the net each recall stage pulls before fusion
@@ -58,9 +58,24 @@ def years_mentioned(question: str) -> set[str]:
     return found
 
 
+def _dense_many(questions: list[str], k: int) -> list[list[str]]:
+    """Top-k chunk ids by semantic similarity, for several queries at once.
+
+    Batched deliberately, and this is the seam the recall stage is tested at. A
+    question expands to one or two searches; running them one at a time meant a
+    separate forward pass through the embedder and a separate round trip to
+    Qdrant Cloud for each, strictly in series, before the student saw anything.
+    Both are batch APIs, so both are called once.
+    """
+    if not questions:
+        return []
+    hits = vectorstore.query_many(embed_queries(questions), k)
+    return [[cid for cid, _ in per_query] for per_query in hits]
+
+
 def _dense(question: str, k: int) -> list[str]:
     """Top-k chunk ids by semantic (embedding) similarity."""
-    return [cid for cid, _ in vectorstore.query(embed_query(question), k)]
+    return _dense_many([question], k)[0]
 
 
 def _rrf(rankings: list[list[str]], k: int) -> list[str]:
@@ -149,8 +164,77 @@ def _dedupe(scored: list[tuple[tuple[str, dict], float]]) -> list[tuple[tuple[st
     return out
 
 
+def recall_rankings(question: str, candidates: int,
+                    queries: list[str] | None = None) -> list[list[str]]:
+    """Every ranked id list to fuse, from every query this question expands to.
+
+    One question becomes one or two searches: the student's words (with
+    reviewed dialect forms and observed misspellings rewritten), and — when the
+    query intent layer identifies exactly one intent — a reviewed canonical
+    phrasing of it.
+
+    BM25 sees «كيف اسجل ببيرزيت؟» and «كيف اسجل بالجامعة؟» as unrelated token
+    sets, and the dense retriever still ranks by similarity to the words that
+    were typed; neither knows they are one question. The canonical phrasing is
+    the part that knows, and it is reviewed text, not a generated rewrite.
+
+    The student's own words always come first and always contribute — the
+    canonical query widens recall, it never replaces the question.
+    """
+    queries = queries or intent.queries_for(question, query_language(question))
+
+    # Dense recall for every query in one batch (see `_dense_many`); BM25 is
+    # pure Python over an in-memory index and costs nothing worth batching.
+    # The interleaved result order is unchanged — one dense ranking and one
+    # sparse ranking per query, the student's own words first.
+    dense = _dense_many(queries, candidates)
+    rankings: list[list[str]] = []
+    for query, ids in zip(queries, dense):
+        rankings.append(ids)
+        rankings.append(bm25.search(query, candidates))
+    return rankings
+
+
+def _rerank_over(question: str, queries: list[str],
+                 chunks: list[tuple[str, dict]]) -> list[tuple[tuple[str, dict], float]]:
+    """Rerank against the student's question, and against the reviewed intent.
+
+    Widening RECALL is not enough on its own, and it took a measurement to see
+    why. Abstention is decided by the CROSS-ENCODER's score against the question
+    as typed, so a passage that recall now finds can still be dropped by the
+    floor for the same reason it was missed before: the phrasing. Fusing an
+    extra ranking moves a candidate's position in the pool and changes nothing
+    about the score that decides whether it is evidence at all.
+
+    So each candidate is scored against every query and keeps its BEST score.
+    The question being asked is "is this passage relevant to what this student
+    wants?", and a reviewed canonical phrasing of their intent is a legitimate
+    second way to ask it — it is human-written text from
+    `data/query_intents.yaml`, not a rewrite the model produced.
+
+    `max`, never `replace`: a passage that answers the question as typed keeps
+    its score whatever the canonical phrasing thinks of it. And the abstention
+    floor is untouched — this can lift a passage to the score the same passage
+    would have had under the reviewed phrasing, and no higher.
+
+    All of that is one cross-encoder call (`rerank.best_scores`), not one per
+    query. It used to be one per query, which meant running a 568M-parameter
+    model twice over the same twenty candidates, in series, on a two-core host,
+    with the student watching an empty panel — for scores that could have been
+    computed in a single batch. Same numbers, same ordering; see best_scores().
+    """
+    if not chunks:
+        return []
+    # `question` first so a single-query call is exactly the old behaviour, and
+    # so the student's own words are what a tie resolves to.
+    all_queries = [question] + [q for q in queries[1:] if q != question]
+    scores = best_scores(all_queries, chunks)
+    return sorted(zip(chunks, scores), key=lambda pair: pair[1], reverse=True)
+
+
 def retrieve_scored(
-    question: str, k: int | None = None, *, on: date | None = None
+    question: str, k: int | None = None, *, on: date | None = None,
+    profile: "timing.Profile | None" = None,
 ) -> list[tuple[tuple[str, dict], float]]:
     """The full funnel, returning (passage, adjusted relevance) best-first.
 
@@ -163,16 +247,16 @@ def retrieve_scored(
     k = k or runtime_config.get("top_k")
     candidates = runtime_config.get("candidates")
     on = on or _today()
+    prof = timing.of(profile)
 
-    dense_ids = _dense(question, candidates)
-    sparse_ids = bm25.search(question, candidates)
-    fused = _rrf([dense_ids, sparse_ids], candidates)
-    corpus = bm25.corpus()
-    chunks = [corpus[i] for i in fused if i in corpus and _visible(corpus[i][1])]
+    queries = intent.queries_for(question, query_language(question))
+    with prof.span("recall"):
+        fused = _rrf(recall_rankings(question, candidates, queries), candidates)
+        corpus = bm25.corpus()
+        chunks = [corpus[i] for i in fused if i in corpus and _visible(corpus[i][1])]
 
-    # Rerank the whole candidate pool, not just k: the adjustments below can
-    # reorder, so cutting to k first would throw away the chunk that wins.
-    reranked = rerank_scored(question, chunks, len(chunks))
+    with prof.span("rerank"):
+        reranked = _rerank_over(question, queries, chunks)
 
     wanted_language = query_language(question)
     asked_years = years_mentioned(question)
@@ -199,14 +283,15 @@ def retrieve_scored(
     return kept
 
 
-def retrieve(question: str, k: int | None = None, *, on: date | None = None
+def retrieve(question: str, k: int | None = None, *, on: date | None = None,
+             profile: "timing.Profile | None" = None,
              ) -> list[tuple[str, dict]]:
     """Return up to k (chunk_text, metadata) pairs, reranked best-first.
 
     Empty when nothing clears the relevance floor — the caller must treat that
     as "no source supports an answer", not as "retrieval failed".
     """
-    return [passage for passage, _ in retrieve_scored(question, k, on=on)]
+    return [passage for passage, _ in retrieve_scored(question, k, on=on, profile=profile)]
 
 
 # How many candidates each recall stage exposes in the trace (the funnel pulls

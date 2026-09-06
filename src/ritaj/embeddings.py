@@ -40,5 +40,22 @@ def embed_passages(texts: list[str]) -> list[list[float]]:
 
 def embed_query(text: str) -> list[float]:
     """Embed a user question for search."""
-    text = arabic.normalize_light(text)
-    return _model().encode([f"query: {text}"], normalize_embeddings=True)[0].tolist()
+    return embed_queries([text])[0]
+
+
+def embed_queries(texts: list[str]) -> list[list[float]]:
+    """Embed several search queries in ONE forward pass.
+
+    A question expands to one or two searches (the student's words, plus the
+    reviewed canonical phrasing of their intent when one matches), and each was
+    embedded by its own `encode` call — two sequential passes through a
+    560M-parameter model on a host with two cores and no GPU, for two short
+    strings that fit in a single batch with room to spare.
+
+    Same vectors, same prefixes, same normalization; the only difference is that
+    the model is asked once.
+    """
+    if not texts:
+        return []
+    prefixed = [f"query: {arabic.normalize_light(t)}" for t in texts]
+    return _model().encode(prefixed, normalize_embeddings=True).tolist()

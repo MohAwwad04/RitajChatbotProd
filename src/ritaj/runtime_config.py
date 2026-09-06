@@ -57,6 +57,20 @@ DEFAULTS: dict = {
     # Raising the cap costs nothing by itself: billing is on tokens actually
     # produced, so this only spends more on the calls that genuinely need it.
     "max_tokens": 2048,
+    # Output budget for the follow-up rewrite (generate.condense). It was 150,
+    # hard-coded — on a model that emits `reasoning_content` before `content`
+    # and measured ~70% of output on reasoning, 150 tokens is spent thinking and
+    # the provider returns 200 OK with empty content. `llm._require_answer`
+    # then raises, `condense` swallows it and retrieves on the raw message. So
+    # every referential follow-up paid a full provider round trip, in front of
+    # the first token, for a rewrite that could not arrive. Same reason
+    # max_tokens is 2048 and not 1024; see the note above it.
+    #
+    # 0 disables the rewrite entirely and retrieves on the student's own words.
+    # That is the latency lever: it removes a whole provider round trip from
+    # follow-ups, at the cost of "what about the summer term?" being searched
+    # for literally. A product decision, so it is a setting and not a default.
+    "condense_max_tokens": 640,
     "llm_model": "",  # "" = fall back to config.settings.llm_model
 }
 
@@ -110,6 +124,13 @@ SPEC: list[dict] = [
     {"key": "max_tokens", "label": "Max answer tokens", "type": "int", "min": 512, "max": 4096,
      "group": "Generation", "requires": "live",
      "help": "Upper bound on answer length."},
+    {"key": "condense_max_tokens", "label": "Follow-up rewrite budget", "type": "int",
+     "min": 0, "max": 2048, "group": "Generation", "requires": "live",
+     "help": "Output tokens for rewriting a follow-up into a standalone question. "
+             "Must leave room for the model's reasoning tokens as well as the "
+             "rewrite — too low and the call returns nothing but still costs a "
+             "round trip. 0 disables it: follow-ups are then retrieved on the "
+             "student's own words, which is one provider call faster."},
     {"key": "llm_model", "label": "LLM model tag", "type": "str",
      "group": "Generation", "requires": "live",
      "help": "OpenAI-compatible model id (blank = use the .env default)."},

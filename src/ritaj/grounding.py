@@ -85,6 +85,48 @@ def _phoneset(text: str) -> set[str]:
     return out
 
 
+def _chunk_matrix(chunk_texts: list[str]) -> "np.ndarray":
+    """Vectors for the retrieved chunks: stored where possible, embedded where not.
+
+    Returns a (len(chunk_texts), dim) array in the caller's order. Anything the
+    index does not know is embedded in a single batched call, so the worst case
+    is exactly the old behaviour and the common case is no model call at all.
+    """
+    if not chunk_texts:
+        return np.zeros((0, 0))
+
+    from . import bm25  # noqa: PLC0415 — bm25 imports vectorstore; keep it lazy
+
+    try:
+        stored = bm25.document_vectors()
+    except Exception:  # noqa: BLE001 — the guardrail must not depend on the cache
+        stored = {}
+
+    def _known(text: str):
+        """The stored vector for `text`, or None. Never truthiness-tested.
+
+        A vector is a list or an ndarray, and `stored.get(t) or fallback` raises
+        on an ndarray ("truth value of an array is ambiguous") and silently
+        discards a legitimately empty one. Both are the kind of bug that only
+        shows up once the cache is actually populated, which is to say in
+        production and not in the test that added it.
+        """
+        vector = stored.get(text)
+        return vector if vector is not None and len(vector) else None
+
+    # De-duplicated: the same chunk text can legitimately appear twice in a
+    # candidate list, and embedding it twice is part of the waste this fixes.
+    missing = list(dict.fromkeys(t for t in chunk_texts if _known(t) is None))
+    computed = dict(zip(missing, embed_passages(missing))) if missing else {}
+
+    rows = [_known(text) for text in chunk_texts]
+    return np.asarray(
+        [row if row is not None else computed[text]
+         for row, text in zip(rows, chunk_texts)],
+        dtype=float,
+    )
+
+
 def check(
     answer: str,
     passages: list[tuple[str, dict]],
@@ -104,11 +146,23 @@ def check(
     if not sents:
         return {"verdict": "empty", "support_rate": 0.0, "n_claims": 0, "sentences": []}
 
-    # Embed sentences + chunks together; cosine == dot since e5 vectors are unit.
+    # Cosine == dot, since e5 vectors are unit-normalized.
+    #
+    # Only the SENTENCES are embedded here. The chunk vectors were computed at
+    # ingest, stored in Qdrant, and read back into memory when the BM25 index
+    # was built — recomputing them per answer was six more forward passes
+    # through a 560M-parameter model on a two-core host, and twice that whenever
+    # `generate.finalize` re-checked a repaired answer. Same model, same
+    # "passage: " prefix, same numbers; the only difference is that they are
+    # looked up instead of derived.
+    #
+    # A miss (corpus too large to cache, a passage that did not come from the
+    # index, a store that returned no vectors) falls back to embedding just
+    # those chunks, so this is an optimisation and never a source of truth.
     chunk_texts = [doc for doc, _ in passages]
-    embs = np.asarray(embed_passages(sents + chunk_texts), dtype=float)
-    sent_e, chunk_e = embs[: len(sents)], embs[len(sents):]
-    sims = sent_e @ chunk_e.T if n else np.zeros((len(sents), 0))
+    chunk_e = _chunk_matrix(chunk_texts)
+    sent_e = np.asarray(embed_passages(sents), dtype=float) if sents else np.zeros((0, 0))
+    sims = sent_e @ chunk_e.T if n and sent_e.size else np.zeros((len(sents), 0))
     all_nums = set().union(*[_numset(t) for t in chunk_texts]) if chunk_texts else set()
     all_phones = set().union(*[_phoneset(t) for t in chunk_texts]) if chunk_texts else set()
 

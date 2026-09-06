@@ -38,16 +38,20 @@ def funnel(monkeypatch):
         state["corpus"] = {f"c{i}": p for i, p in enumerate(passages)}
         state["scores"] = {p[0]: s for p, s in zip(passages, scores)}
 
-    monkeypatch.setattr(retrieve, "_dense", lambda q, k: list(state["corpus"]))
+    # Dense recall and the cross-encoder are both stubbed at their batched
+    # seams: `_dense_many` answers every query in one call, and `best_scores`
+    # returns one score per passage across all queries. Those replaced
+    # `_dense`/`rerank_scored`, which ran a separate model pass per query.
+    # Nothing about what these tests assert changed — the funnel's policy is the
+    # subject, and the scores it is fed are the same ones.
+    monkeypatch.setattr(retrieve, "_dense_many",
+                        lambda queries, k: [list(state["corpus"]) for _ in queries])
     monkeypatch.setattr(retrieve.bm25, "search", lambda q, k: list(state["corpus"]))
     monkeypatch.setattr(retrieve.bm25, "corpus", lambda: state["corpus"])
     monkeypatch.setattr(
         retrieve,
-        "rerank_scored",
-        lambda q, passages, k: sorted(
-            ((p, state["scores"][p[0]]) for p in passages),
-            key=lambda pair: pair[1], reverse=True,
-        )[:k],
+        "best_scores",
+        lambda queries, passages: [state["scores"][p[0]] for p in passages],
     )
     return install
 

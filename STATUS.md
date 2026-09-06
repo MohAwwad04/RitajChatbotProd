@@ -1,4 +1,4 @@
-# Where this project stands — 22 August 2026
+# Where this project stands — 25 August 2026
 
 A living status document. [`README.md`](README.md) says what this is;
 [`HANDBOOK.md`](HANDBOOK.md) says how it works. **This file says what is broken
@@ -18,6 +18,25 @@ grounded answers in Arabic and English. What remains is not infrastructure:
 citation link map is joined on a key that no ingest path produces, and answers
 take 20–30 s against a 12 s target. It is testable end to end today; it is not
 ready to put in front of students.
+
+**Update, 25 August.** Two rounds of manual QA were run against the live
+deployment and their 22 observations are now a checkable fixture
+(`data/qa/observations.yaml`). Acting on them: the unverified corpus is
+withdrawn and cannot be re-served by accident, the broken citation join is gone,
+identity and quota behaviour no longer depend on the provider, equivalent
+phrasings retrieve the same intent, and a number that appears in no cited source
+can no longer be emitted. What has NOT changed is the blocker — no Ritaj source
+is approved, so factual chat abstains with `NO_CORPUS`. See
+[`docs/QA_REMEDIATION_RELEASE.md`](docs/QA_REMEDIATION_RELEASE.md).
+
+**Update, 6 September.** Two things that were invisible are now measured. The
+Chrome extension's release trail is reconstructed and recorded
+(`release/extension-releases.json`, `chrome-extension/CHANGELOG.md`): the last
+archive built was **v1.2.0 from `a345d68` on 20 Aug**, it was **missing four ES
+modules the side panel imports**, and it fails 11 of 26 checks in real Chromium.
+v1.3.0 has never been packaged or submitted. And the answer pipeline now reports
+where its seconds go, with four per-answer duplications removed. See §3.3 and
+§3.4.
 
 ---
 
@@ -149,7 +168,23 @@ is a test budget, not a pilot budget. One answer can cost **two** provider calls
 One real Ritaj page removes the banner — `https://ritaj.birzeit.edu/academic-calendar`
 through HANDBOOK §5.
 
-### 3.2 Citation links are joined on a key nothing produces
+### 3.2 Citation links are joined on a key nothing produces — RESOLVED 25 August
+
+> **Resolved.** The second map is gone rather than repaired. `links.py` now
+> builds the link from the cited chunk's own stored `canonical_url` and
+> re-validates it against the source policy, so the citation, the model's source
+> header, the sources panel and the clickable link are the same string by
+> construction. `data/links.yaml` is archived at
+> `data/archive/links.yaml.withdrawn` with the reasoning; the extension's
+> citation host set was narrowed from four hosts to the one the corpus policy
+> admits, and `scripts/check_client_parity.py` now fails if server, extension
+> and portal drift apart. The concern below — that fixing the join would
+> decorate SAMPLE text with an official-looking URL — is closed from the other
+> end too: the unverified corpus is withdrawn and `REQUIRE_VERIFIED_CORPUS`
+> refuses to serve one.
+>
+> The original finding is kept below because it is the reason the design
+> changed.
 
 `data/links.yaml` is keyed by filename-with-extension (`tuition_and_fees.md`).
 Neither ingest path ever writes that:
@@ -178,7 +213,7 @@ gate link attachment on `manifest.verified` in the same change — otherwise the
 first thing the fix does is decorate SAMPLE text with an official-looking
 `birzeit.edu` URL. Right now the dead join is the only thing preventing that.
 
-### 3.3 Latency is 2–3× the target
+### 3.3 Latency is 2–3× the target — measured, and the CPU half fixed (6 Sep)
 
 Four live calls, 22 Aug: **42.6 s** (cold), **19.7 s**, **29.9 s**, **23.4 s**.
 The target is p95 ≤ 12 s. Hugging Face's proxy returns 502 at ~53 s, so the cold
@@ -187,6 +222,123 @@ is a signal that the target is missed, not a measurement of by how much. The
 router itself answered a bare completion in 1.3 s from a laptop, so the time is
 being spent inside the container (embed + rerank on `cpu-basic`), not at the
 provider.
+
+**Nothing could say which stage, and that was the first thing to fix.** `/chat`
+started its stopwatch *after* `condense` and `retrieve` had already run, so
+embedding, search and rerank were outside `latency_ms` entirely. `/chat/stream`
+— the route the extension uses — recorded no latency at all. Of 888 rows in
+`chat_log.jsonl`, **7 carry a timing**. There is now a `Profile` per request
+(`src/ritaj/timing.py`): stage milliseconds land in the chat log next to the
+verdict, `first_token` is marked separately from the total because it is what a
+student actually waits through, and `/admin/usage` reports a p50 and p95 per
+stage, slowest first.
+
+Then, four things the container was doing more than once per answer. All four
+are call-count reductions, all four are proven to leave the numbers unchanged
+(`tests/test_latency.py`), and none of them touches retrieval quality, the
+abstention floor or the grounding threshold:
+
+| | before | after |
+|---|---|---|
+| Cross-encoder `predict` calls | 2 (one per query) | **1** (same 40 pairs, one batch) |
+| Embedder `encode` calls | 4 | **2** |
+| Texts through the embedder | 16 | **4** |
+| Vector-store requests | 2 | **1** |
+| TLS handshakes to the provider | 1 per call | **0** after the first |
+
+- **The reranker ran twice over the same candidates.** `retrieve._rerank_over`
+  scores the pool against the student's words and against the reviewed canonical
+  phrasing, keeping the higher — as two sequential passes of a 568M-parameter
+  cross-encoder over the same twenty chunks, on two cores, with the student
+  watching an empty panel. `rerank.best_scores` sends all forty pairs in one
+  batch and takes the per-passage max. Identical scores, identical ordering.
+- **The grounding guardrail re-derived vectors the index already held.**
+  `grounding.check` embedded the answer's sentences *and* the retrieved chunks;
+  the chunk vectors were computed at ingest, stored in Qdrant, and read back
+  into this process at startup by `vectorstore.get_all(with_vectors=True)` —
+  then thrown away. They are kept now (`bm25.document_vectors`) and looked up.
+  A miss still embeds, so this can only be faster, never less accurate.
+- **Two searches meant two of everything.** One `encode` per query and one
+  Qdrant round trip per query, in series, in front of the first token. Both are
+  batch APIs; both are now called once.
+- **Every provider call paid a fresh TLS handshake.** `llm` used
+  `httpx.post`/`httpx.stream`, the conveniences that build and discard a client
+  per request. It keeps one pooled client now.
+
+**And one call that could not succeed.** `generate.condense` rewrites a
+referential follow-up into a standalone question, with `max_tokens=150`
+hard-coded. The configured model emits `reasoning_content` before `content` and
+that reasoning bills against the same cap — measured at ~70% of output, which is
+exactly why `max_tokens` for answers is 2048 and not 1024. At 150 the budget is
+spent thinking, the provider returns 200 OK with empty content,
+`llm._require_answer` raises, and `condense` swallows it and retrieves on the
+raw message. So every referential follow-up bought a full provider round trip,
+in front of the first token, for a rewrite that could never arrive. It is now
+`condense_max_tokens` (default 640) in the calibration tab, and **0 turns the
+call off entirely** — that is the remaining latency lever on follow-ups, and it
+is a product decision, not a default.
+
+**What is NOT fixed: generation itself.** It is the dominant term and it is a
+reasoning model spending ~70% of its output budget before it writes a word. The
+documented attempts to switch that off (`reasoning_effort`, `reasoning.effort`,
+`thinking.type=disabled`) were all silently ignored by the provider on 20 Aug.
+Getting under 12 s p95 from here means changing the model, which changes answer
+quality and is a decision for a human with the evaluation set in front of them —
+not a tuning change. **Re-measure before deciding**: the stage breakdown now
+exists, and the four fixes above landed after the 22 Aug numbers were taken.
+
+### 3.4 The extension's release trail did not exist — reconstructed 6 September
+
+**"Which build is in the Chrome Web Store?" had no answer.** The manifest said
+`1.3.0`; the only archive on disk said `1.2.0`; **three different extension
+trees had been committed under the string `1.2.0`**; there was no changelog, no
+release ledger, no store item id, and nothing recording whether any build had
+ever been uploaded.
+
+What the evidence says, all of it checkable:
+
+- The archive was built **2026-08-20 12:45 UTC from `a345d68`** — established by
+  hashing its eleven members against every commit that touched
+  `chrome-extension/`. `a345d68` and its parent `1853dcf` match byte for byte;
+  every later commit differs.
+- **That archive is incomplete.** `scripts/package_extension.py` carried a
+  hand-written allowlist of seven files plus icons. Four modules were added to
+  the extension afterwards — `actions.js`, `actions.generated.js`, `links.js`,
+  `transport.js` — and `sidepanel.js` imports all four. The packager could not
+  notice: an allowlist verifies that the files it names are present and has no
+  way to know about a file it does not name. The archive was well-formed,
+  reproducible and correctly checksummed the whole time.
+- **Measured, not inferred**: rebuilt with the old seven-file list and loaded in
+  real Chromium, the package fails **11 of 26** E2E checks — the language
+  toggle, the page finder, the status pill, citation-link validation, clear
+  history. Rebuilt with the derived list it passes **25 of 26** (the miss is a
+  blocked network in the test container).
+- `1.2.0` was set in `ea07e666` and never bumped, while `c8b1fa86`, `c82b6248`,
+  `1853dcf5`, `a345d68f` and `89508b71` all changed packaged files afterwards.
+  Anything installed as "1.2.0" is one of several builds and the version cannot
+  say which.
+- **v1.3.0 has never been packaged or submitted** — the tab-scoped side panel,
+  the rewritten citation-link policy and the navigation hardening are all still
+  uncommitted working-tree changes.
+
+Fixed so it cannot recur:
+
+- `scripts/extension_bundle.py` derives the package contents from the manifest's
+  entry points by following every import; `package_extension.py` builds from
+  that and refuses when it disagrees with the reviewed `DECLARED` list. Both
+  directions fail — a module that would be dropped, and one that would ship
+  unreviewed.
+- `chrome-extension/CHANGELOG.md` — every manifest version must have a section
+  or `check_extension.py` fails.
+- `release/extension-releases.json` — the ledger of builds that left the repo,
+  with a payload fingerprint independent of the zip. One version string may not
+  cover two payloads; `scripts/record_extension_release.py` appends to it and
+  records the store outcome.
+- `tests/test_packaging.py` names the four missing modules explicitly.
+
+**Still needs a human**: commit the 1.3.0 work, rebuild from the tag (the
+current archive was built `--allow-dirty` and is flagged as such in the ledger),
+submit, then record the item id and the approval date.
 
 ---
 

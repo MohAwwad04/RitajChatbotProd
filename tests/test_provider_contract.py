@@ -16,6 +16,7 @@ import pytest
 
 from ritaj import errors, llm
 from ritaj.config import settings
+from fakes import patch_client
 
 # --- provider wire shapes ----------------------------------------------------
 # Cloudflare's OpenAI-compatible endpoint and Ollama both emit these, but they
@@ -76,7 +77,7 @@ def _fresh_breaker(monkeypatch):
     (OLLAMA_STREAM, "ollama"),
 ])
 def test_streaming_contract_holds_for_each_provider(monkeypatch, lines, name):
-    monkeypatch.setattr(llm.httpx, "stream", lambda *a, **k: _Stream(lines))
+    patch_client(monkeypatch, stream=lambda *a, **k: _Stream(lines))
     out = "".join(llm.chat_stream([{"role": "user", "content": "when?"}]))
     assert out == "Registration opens in week one.", name
 
@@ -100,7 +101,7 @@ def test_request_targets_the_configured_endpoint(monkeypatch):
     monkeypatch.setattr(llm.runtime_config, "get",
                         lambda k: "" if k == "llm_model" else
                         (0.2 if k == "temperature" else 1024))
-    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    patch_client(monkeypatch, post=fake_post)
 
     llm.chat([{"role": "user", "content": "hi"}])
 
@@ -114,7 +115,7 @@ def test_request_targets_the_configured_endpoint(monkeypatch):
 def test_base_url_trailing_slash_does_not_double_up(monkeypatch):
     captured = {}
     monkeypatch.setattr(settings, "llm_base_url", "https://provider.test/v1/")
-    monkeypatch.setattr(llm.httpx, "post", lambda url, **k: (
+    patch_client(monkeypatch, post=lambda url, **k: (
         captured.setdefault("url", url),
         httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]},
                        request=httpx.Request("POST", url)),
@@ -142,7 +143,7 @@ def test_only_transient_statuses_are_retried(monkeypatch, status, retryable):
         return httpx.Response(status, text="provider says no",
                               request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    patch_client(monkeypatch, post=fake_post)
     with pytest.raises(errors.PublicError):
         llm.chat([{"role": "user", "content": "hi"}])
     assert len(attempts) == (2 if retryable else 1)
@@ -151,7 +152,7 @@ def test_only_transient_statuses_are_retried(monkeypatch, status, retryable):
 def test_a_provider_error_body_never_reaches_the_student(monkeypatch):
     """Provider bodies can echo the prompt back."""
     body = json.dumps({"errors": [{"message": "prompt was: my student id is 1191234"}]})
-    monkeypatch.setattr(llm.httpx, "post", lambda url, **k: httpx.Response(
+    patch_client(monkeypatch, post=lambda url, **k: httpx.Response(
         400, text=body, request=httpx.Request("POST", url)))
 
     with pytest.raises(errors.PublicError) as exc:
@@ -169,7 +170,7 @@ def test_malformed_stream_chunks_are_skipped_not_fatal(monkeypatch):
         'data: {"choices":[{"delta":{"content":"ok"}}]}',
         "data: [DONE]",
     ]
-    monkeypatch.setattr(llm.httpx, "stream", lambda *a, **k: _Stream(lines))
+    patch_client(monkeypatch, stream=lambda *a, **k: _Stream(lines))
     assert "".join(llm.chat_stream([{"role": "user", "content": "hi"}])) == "ok"
 
 
@@ -177,7 +178,7 @@ def test_a_timeout_is_reported_as_its_own_code(monkeypatch):
     def fake_post(url, **kw):
         raise httpx.ReadTimeout("provider stalled")
 
-    monkeypatch.setattr(llm.httpx, "post", fake_post)
+    patch_client(monkeypatch, post=fake_post)
     with pytest.raises(errors.PublicError) as exc:
         llm.chat([{"role": "user", "content": "hi"}])
     assert exc.value.code == "LLM_TIMEOUT"
@@ -192,7 +193,7 @@ def test_stream_that_dies_before_any_token_is_retried(monkeypatch):
             return _Stream([], status=503, body="cold start")
         return _Stream(CLOUDFLARE_STREAM)
 
-    monkeypatch.setattr(llm.httpx, "stream", fake_stream)
+    patch_client(monkeypatch, stream=fake_stream)
     out = "".join(llm.chat_stream([{"role": "user", "content": "hi"}]))
     assert out == "Registration opens in week one."
     assert len(attempts) == 2
@@ -268,9 +269,10 @@ def test_an_empty_answer_is_refused_not_returned(monkeypatch):
         }],
         "usage": {"prompt_tokens": 24, "completion_tokens": 60, "neurons": 1.85},
     }
-    monkeypatch.setattr(
-        httpx, "post",
-        lambda *a, **k: httpx.Response(200, json=body, request=httpx.Request("POST", "http://x")),
+    patch_client(
+        monkeypatch,
+        post=lambda *a, **k: httpx.Response(
+            200, json=body, request=httpx.Request("POST", "http://x")),
     )
     with pytest.raises(errors.PublicError) as excinfo:
         llm.chat([{"role": "user", "content": "hi"}], max_tokens=60)
@@ -294,9 +296,10 @@ def test_the_call_is_still_metered_when_it_produces_nothing(monkeypatch):
         }],
         "usage": {"prompt_tokens": 100, "completion_tokens": 200, "neurons": 6.36},
     }
-    monkeypatch.setattr(
-        httpx, "post",
-        lambda *a, **k: httpx.Response(200, json=body, request=httpx.Request("POST", "http://x")),
+    patch_client(
+        monkeypatch,
+        post=lambda *a, **k: httpx.Response(
+            200, json=body, request=httpx.Request("POST", "http://x")),
     )
     with pytest.raises(errors.PublicError):
         llm.chat([{"role": "user", "content": "hi"}], max_tokens=200)

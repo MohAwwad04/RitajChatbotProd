@@ -13,6 +13,7 @@ import pytest
 
 from ritaj import budget, config, errors, ratelimit, redact
 from ritaj.config import settings
+from fakes import patch_client
 
 
 def _client():
@@ -298,7 +299,7 @@ def test_usage_is_metered_at_the_provider_call(monkeypatch):
 
     monkeypatch.setattr(settings, "llm_daily_neuron_budget", 100_000)
     budget.reset_for_tests()
-    monkeypatch.setattr(llm.httpx, "post", lambda url, **kw: httpx.Response(
+    patch_client(monkeypatch, post=lambda url, **kw: httpx.Response(
         200,
         json={"choices": [{"message": {"content": "ok"}}],
               "usage": {"prompt_tokens": 4_000, "completion_tokens": 500}},
@@ -325,7 +326,7 @@ def test_a_provider_without_usage_is_still_metered(monkeypatch):
 
     monkeypatch.setattr(settings, "llm_daily_neuron_budget", 100_000)
     budget.reset_for_tests()
-    monkeypatch.setattr(llm.httpx, "post", lambda url, **kw: httpx.Response(
+    patch_client(monkeypatch, post=lambda url, **kw: httpx.Response(
         200, json={"choices": [{"message": {"content": "a longer answer " * 50}}]},
         request=httpx.Request("POST", url),
     ))
@@ -362,7 +363,7 @@ def test_streamed_usage_is_read_from_the_final_chunk(monkeypatch):
                    '"usage":{"prompt_tokens":4000,"completion_tokens":500}}')
             yield "data: [DONE]"
 
-    monkeypatch.setattr(llm.httpx, "stream", lambda *a, **k: _Stream())
+    patch_client(monkeypatch, stream=lambda *a, **k: _Stream())
     assert "".join(llm.chat_stream([{"role": "user", "content": "hi"}])) == "Registration"
 
     snapshot = budget.snapshot()

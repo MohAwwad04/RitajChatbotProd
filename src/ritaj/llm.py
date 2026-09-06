@@ -50,6 +50,42 @@ _TIMEOUT = httpx.Timeout(
 # Status codes worth trying once more: rate limiting and server-side faults.
 _RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
 
+# One pooled client for the process, instead of a fresh one per call.
+#
+# `httpx.post()` and `httpx.stream()` are conveniences that build a Client, use
+# it once and close it. Against a hosted provider that meant a DNS lookup and a
+# full TLS handshake on every single call — including the condense call, so a
+# follow-up question paid for two — all of it in front of the first token the
+# student sees. A kept-alive connection removes that from every call after the
+# first, which on this path is every call that matters.
+#
+# `httpx.Client` is safe to share across threads, which is what the generation
+# pool needs. `max_keepalive_connections` is set above the concurrency cap so
+# two simultaneous answers cannot make each other re-handshake.
+_LIMITS = httpx.Limits(max_keepalive_connections=8, max_connections=16,
+                       keepalive_expiry=90.0)
+_client_lock = threading.Lock()
+_client: httpx.Client | None = None
+
+
+def _http() -> httpx.Client:
+    global _client
+    if _client is None:
+        with _client_lock:
+            if _client is None:
+                _client = httpx.Client(timeout=_TIMEOUT, limits=_LIMITS,
+                                       follow_redirects=False)
+    return _client
+
+
+def reset_client() -> None:
+    """Drop the pooled connections. For tests, and for a base-URL change at runtime."""
+    global _client
+    with _client_lock:
+        if _client is not None:
+            _client.close()
+        _client = None
+
 
 class _CircuitBreaker:
     """Stop hammering a provider that is clearly down.
@@ -162,8 +198,9 @@ def _sleep_before_retry(attempt: int) -> None:
     time.sleep(0.4 * attempt + random.uniform(0, 0.3))
 
 
-def _meter(usage: dict | None, messages: list[dict], produced: str) -> None:
-    """Record what this call cost against the daily budget.
+def _meter(reservation: budget.Reservation, usage: dict | None,
+           messages: list[dict], produced: str) -> None:
+    """Settle this call's reservation with what it actually cost.
 
     Metered here, at the only place that talks to the provider, so every caller
     is counted — including `generate.condense`, whose extra call the previous
@@ -180,11 +217,12 @@ def _meter(usage: dict | None, messages: list[dict], produced: str) -> None:
         # budget cannot drift from the provider's own accounting.
         reported = usage.get("neurons")
         if prompt_tokens or completion_tokens:
-            budget.record(prompt_tokens, completion_tokens,
-                          float(reported) if reported is not None else None)
+            reservation.settle(prompt_tokens, completion_tokens,
+                               float(reported) if reported is not None else None)
             return
     prompt_text = "".join(str(m.get("content", "")) for m in messages)
-    budget.record_estimated(prompt_text, produced)
+    reservation.settle(budget.estimate_tokens(prompt_text),
+                       budget.estimate_tokens(produced))
 
 
 def _require_answer(choice: dict, max_tokens: int) -> None:
@@ -226,26 +264,34 @@ def chat(messages: list[dict], temperature: float | None = None,
 
     last: Exception | None = None
     for attempt in (1, 2):
-        try:
-            resp = httpx.post(_url(), headers=_headers(), json=payload, timeout=_TIMEOUT)
-            resp.raise_for_status()
-            body = resp.json()
-            _breaker.record_success()
-            choice = body["choices"][0]
-            content = choice["message"]["content"]
-            # Meter FIRST: the call cost neurons whether or not it produced an
-            # answer, and an unbilled failure is how a budget stops binding.
-            _meter(body.get("usage"), messages, content or "")
-            _require_answer(choice, max_tokens)
-            return content
-        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
-            transient, public = _classify(exc)
-            _breaker.record_failure()
-            last = public
-            log.warning("LLM call failed (attempt %d/%d): %s", attempt, 2, public)
-            if not transient or attempt == 2:
-                break
-            _sleep_before_retry(attempt)
+        # Admission happens HERE, immediately before the attempt, and claims the
+        # budget in the same atomic step. A retry is a second provider call and
+        # reserves again — the previous arrangement checked the budget once per
+        # HTTP request and could spend several calls on that one check.
+        with budget.reserve(messages, max_tokens) as reservation:
+            try:
+                resp = _http().post(_url(), headers=_headers(), json=payload)
+                resp.raise_for_status()
+                body = resp.json()
+                _breaker.record_success()
+                choice = body["choices"][0]
+                content = choice["message"]["content"]
+                # Settle FIRST: the call cost neurons whether or not it produced
+                # an answer, and an unbilled failure is how a budget stops
+                # binding.
+                _meter(reservation, body.get("usage"), messages, content or "")
+                _require_answer(choice, max_tokens)
+                return content
+            except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+                transient, public = _classify(exc)
+                _breaker.record_failure()
+                last = public
+                log.warning("LLM call failed (attempt %d/%d): %s", attempt, 2, public)
+                if not transient or attempt == 2:
+                    break
+        # Sleep outside the reservation: a backoff must not hold budget that a
+        # concurrent request could be using.
+        _sleep_before_retry(attempt)
     raise last if last else errors.LLM_UNAVAILABLE(detail="unknown failure")
 
 
@@ -272,9 +318,14 @@ def chat_stream(
     for attempt in (1, 2):
         produced: list[str] = []
         usage: dict | None = None
+        # One reservation per attempt, taken before the connection opens. A
+        # stream that is abandoned mid-answer (client disconnect, GeneratorExit)
+        # still settles or releases through the context manager, so an
+        # interrupted read cannot strand budget for the rest of the day.
+        reservation = budget.reserve(messages, max_tokens)
         try:
-            with httpx.stream("POST", _url(), headers=_headers(), json=payload,
-                              timeout=_TIMEOUT) as resp:
+            with _http().stream("POST", _url(), headers=_headers(),
+                                json=payload) as resp:
                 resp.raise_for_status()
                 for line in resp.iter_lines():
                     if not line or not line.startswith("data:"):
@@ -300,9 +351,13 @@ def chat_stream(
                         produced.append(delta)
                         yield delta
             _breaker.record_success()
-            _meter(usage, messages, "".join(produced))
+            _meter(reservation, usage, messages, "".join(produced))
             return
         except (httpx.HTTPError, ValueError) as exc:
+            # Give the claim back before anything else, including the backoff
+            # sleep below: budget held during a wait is budget a concurrent
+            # request cannot use, and nothing was metered on this path.
+            reservation.release()
             transient, public = _classify(exc)
             _breaker.record_failure()
             last = public
@@ -311,4 +366,9 @@ def chat_stream(
             if emitted or not transient or attempt == 2:
                 break
             _sleep_before_retry(attempt)
+        finally:
+            # No-op once settled; gives the claim back when the call never
+            # produced a metered response — including on GeneratorExit, which is
+            # what a client closing the tab raises here.
+            reservation.release()
     raise last if last else errors.LLM_UNAVAILABLE(detail="unknown stream failure")

@@ -44,6 +44,37 @@ def rerank_scored(
     return [(passage, float(score)) for passage, score in ranked[:k]]
 
 
+def best_scores(queries: list[str], passages: list[tuple[str, dict]]) -> list[float]:
+    """Each passage's best cross-encoder score across every query — ONE forward pass.
+
+    `retrieve._rerank_over` scores the candidates against the student's words and
+    against the reviewed canonical phrasing of their intent, keeping the higher
+    of the two. It used to do that with one `rerank_scored` call per query: two
+    sequential invocations of a 568M-parameter cross-encoder over the same 20
+    candidates, on a two-core host with no GPU. The second pass paid the full
+    Python-side call overhead and, worse, halved the batch the model could fill
+    — the work is identical whether the pairs arrive as 2×20 or 1×40, but only
+    the second lets sentence-transformers batch them together.
+
+    So all `len(queries) * len(passages)` pairs go through `predict` once and the
+    per-passage maximum is taken here. The scores are the same numbers in the
+    same order; nothing about the abstention floor or the ranking changes. This
+    is purely the difference between asking the model twice and asking it once.
+
+    Order is preserved: element *i* of the result is the score for `passages[i]`,
+    so callers can zip it back without a lookup.
+    """
+    if not passages or not queries:
+        return [float("-inf")] * len(passages)
+    pairs = [[query, doc] for query in queries for doc, _ in passages]
+    flat = _model().predict(pairs)
+    width = len(passages)
+    return [
+        max(float(flat[q * width + i]) for q in range(len(queries)))
+        for i in range(width)
+    ]
+
+
 def rerank(
     question: str, passages: list[tuple[str, dict]], k: int
 ) -> list[tuple[str, dict]]:

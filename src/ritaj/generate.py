@@ -5,8 +5,10 @@ only from the provided sources, cite them, reply in the user's language, and
 admit when the answer isn't in the sources.
 """
 
+import re
 from collections.abc import Iterator
 
+from . import arabic
 from .llm import chat, chat_stream
 
 # Identity: "independent", not "official". The Chrome Web Store listing already
@@ -122,9 +124,80 @@ CONDENSE_SYSTEM = (
 )
 
 
-def condense(question: str, history: list[dict]) -> str:
-    """Standalone rewrite of `question` given prior turns (fallback: unchanged)."""
+# A follow-up needs rewriting only if it actually refers to something earlier.
+# These are the markers that make a message unreadable on its own: a pronoun or
+# demonstrative with no antecedent in the sentence, a bare "what about …", a
+# leading conjunction, or an elliptical fragment.
+#
+# Written to catch REFERENCE, not conversation. "How do I register?" after five
+# turns is still a complete question and needs no provider call to understand.
+_REFERENTIAL = re.compile(
+    # --- English ---
+    r"\b(it|its|that|this|those|these|they|them|there|him|her|the same|the latter)\b"
+    r"|\bwhat about\b|\bhow about\b|\band (you|the)\b|^(and|but|so|also|or)\b"
+    r"|^(what|who|when|where|why|how)\?*$"
+    # --- Arabic (matched over normalize_light, so ة→ه, أ/إ→ا, tashkeel gone) ---
+    r"|(^|\s)(هذا|هذه|ذلك|تلك|هؤلاء|هناك|هو|هي|هم|نفسه|نفسها|ذاته)(\s|$)"
+    r"|^(و|ف)?(ماذا|شو|وين|اين|كيف|متى|ليش|لماذا)\s*(عن|بخصوص|بالنسبه)"
+    r"|^(و|ف)(ماذا|شو|هل|اذا|في)\b"
+    r"|(عنها|عنه|عنهم|فيها|فيه|منها|منه|لها|له)(\s|$)",
+    re.I,
+)
+
+# Below this many words a message is treated as elliptical regardless: "وماذا
+# عن الصيفي؟" and "in English?" carry no standalone question at all.
+_ELLIPTICAL_WORDS = 3
+
+
+def needs_condense(question: str, history: list[dict]) -> bool:
+    """True when this turn genuinely refers back and must be rewritten.
+
+    Condensing is a provider call. Making it on EVERY turn with any history at
+    all — which is what happened — doubled the cost of a conversation and spent
+    it mostly on questions that were already standalone. On a 10,000-neuron
+    daily allowance that is roughly half the day's answers, bought to rewrite
+    "كيف اسجل بالجامعة؟" into "كيف اسجل بالجامعة؟".
+
+    Deliberately conservative in the expensive direction: when in doubt it
+    condenses, because a follow-up retrieved on the wrong string is a wrong
+    answer, while an unnecessary rewrite is only a wasted call.
+    """
     if not history:
+        return False
+    text = arabic.normalize_light((question or "").strip())
+    if not text:
+        return False
+    if len(text.split()) < _ELLIPTICAL_WORDS:
+        return True
+    return bool(_REFERENTIAL.search(text))
+
+
+def condense(question: str, history: list[dict]) -> str:
+    """Standalone rewrite of `question` given prior turns (fallback: unchanged).
+
+    The output budget comes from `runtime_config` and is no longer the
+    hard-coded 150 it was. The configured model reasons before it answers, and
+    that reasoning bills and counts against the same cap: at 150 tokens it was
+    consumed entirely by thinking, the provider returned 200 OK with empty
+    content, `llm._require_answer` raised, and the `except` below quietly
+    retrieved on the raw message. The call could not succeed — but it was still
+    made, still reserved budget, and still sat in front of the first token the
+    student sees on every referential follow-up.
+    """
+    if not needs_condense(question, history):
+        return question
+    # The rewrite is a nicety; the answer is not. With the day's allowance spent
+    # there is exactly one call left worth making, and it is the answer — so
+    # retrieval falls back to the student's own words rather than burning the
+    # last of the budget on a paraphrase.
+    from . import budget, runtime_config  # noqa: PLC0415 — avoids an import cycle
+
+    if not budget.available():
+        return question
+    # 0 = the operator has turned the rewrite off; retrieve on the student's own
+    # words and save a whole provider round trip on every follow-up.
+    max_tokens = runtime_config.get("condense_max_tokens")
+    if not max_tokens:
         return question
     convo = "\n".join(f"{t['role']}: {t['content']}" for t in history)
     prompt = f"Conversation:\n{convo}\n\nLatest message: {question}"
@@ -132,7 +205,7 @@ def condense(question: str, history: list[dict]) -> str:
         rewritten = chat(
             [{"role": "system", "content": CONDENSE_SYSTEM},
              {"role": "user", "content": prompt}],
-            temperature=0.0, max_tokens=150,
+            temperature=0.0, max_tokens=max_tokens,
         ).strip().strip('"')
         # Reject degenerate rewrites (empty, or runaway length) — keep the original.
         if rewritten and len(rewritten) <= max(300, 3 * len(question)):
@@ -210,12 +283,32 @@ def finalize(
     fallback is used rather than repairing again. Returns
     (final_text, report_describing_final_text, was_repaired).
     """
-    from . import grounding  # noqa: PLC0415 — grounding imports generate's fallback
+    from . import evidence, grounding  # noqa: PLC0415 — both import from generate
+
+    def _evidence_gate(text: str, report: dict, was_repaired: bool):
+        """Withhold an answer whose numbers are not in the sources it cites.
+
+        Runs LAST, on the text the student would actually see, and it withholds
+        rather than reporting. A fee, a total, a gate count or a date that
+        appears in no cited source is a fabricated fact — including one the
+        model computed correctly from two real ones, because a number the
+        university did not publish is not a number to hand a student. See
+        evidence.py; QA case r1-04 is the failure it exists for.
+        """
+        verdict = evidence.review(text, passages)
+        if verdict.ok:
+            return text, {**report, "evidence": verdict.as_dict()}, was_repaired
+        return (
+            evidence.clarification(question),
+            {**report, "verdict": "unsupported_numbers", "final": "clarify",
+             "evidence": verdict.as_dict()},
+            True,
+        )
 
     report = grounding.check(draft, passages)
     final, repaired = repair(draft, report, question)
     if not repaired:
-        return final, report, False
+        return _evidence_gate(final, report, False)
 
     fallback = localized(GROUNDING_FALLBACK, GROUNDING_FALLBACK_AR, question)
     if final == fallback:
@@ -227,7 +320,7 @@ def finalize(
     if final_report.get("verdict") == "ungrounded":
         # Sentence-level repair left something that still doesn't hold up.
         return fallback, {**final_report, "final": "fallback"}, True
-    return final, {**final_report, "final": "repaired"}, True
+    return _evidence_gate(final, {**final_report, "final": "repaired"}, True)
 
 
 def repair(answer: str, report: dict, question: str = "") -> tuple[str, bool]:
