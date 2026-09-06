@@ -114,7 +114,13 @@ def main() -> None:
             "store_status": "built",
             "published_at": None,
         }
-        if _git("status", "--porcelain"):
+        # The ledger itself is excluded: recording a release necessarily writes
+        # to it, so counting it would mark every row dirty — including one
+        # built from a clean, tagged tree. Anything ELSE uncommitted does mean
+        # `built_from` fails to identify what was packaged.
+        dirt = [line for line in _git("status", "--porcelain").splitlines()
+                if LEDGER.name not in line]
+        if dirt:
             row["dirty_tree"] = True
             row["_dirty"] = ("Built from an uncommitted tree — built_from does NOT "
                              "identify these contents. Do not submit this build.")
