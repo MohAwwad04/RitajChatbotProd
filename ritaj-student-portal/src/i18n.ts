@@ -153,6 +153,19 @@ export const dict = {
     status_none: 'لا يوجد',
     status_retry: 'إعادة المحاولة',
     status_abstain_note: 'عندما لا تكون هناك مصادر منشورة، يمتنع المساعد عن الإجابة. هذا هو السلوك المقصود.',
+    // Per-feature state. الجاهزية ليست شيئاً واحداً: البحث عن الصفحات يعمل بلا
+    // مصادر وبلا نموذج وبلا حصة يومية، والقول بأن «كل شيء جاهز» بينما تعطّلت
+    // الإجابة هو ما يكتشفه الطالب من رسالة خطأ بدل واجهة صادقة.
+    status_modes_title: 'ما الذي يعمل الآن',
+    source_captured: 'أُخذت بتاريخ',
+    source_stale: 'تحتاج إعادة تحقق',
+    mode_navigation: 'البحث عن الصفحات',
+    mode_retrieval: 'المصادر المعتمدة',
+    mode_generation: 'صياغة الإجابة',
+    mode_on: 'يعمل',
+    mode_off: 'متوقف',
+    status_generation_off: 'صياغة الإجابة متوقفة الآن (انتهت الحصة اليومية أو مزوّد الخدمة غير متاح). التعريف بالمساعد والبحث عن الصفحات ما زالا يعملان.',
+    status_retrieval_off: 'لا توجد مصادر معتمدة منشورة، لذلك يمتنع المساعد عن الإجابات المبنية على المصادر.',
 
     // --- misc ---------------------------------------------------------------
     footer_note: 'مشروع طلابي مستقل في جامعة بيرزيت. المعلومات الرسمية مصدرها ريتاج والدوائر المختصة.',
@@ -313,6 +326,19 @@ export const dict = {
     status_none: 'None',
     status_retry: 'Try again',
     status_abstain_note: 'With no corpus published, the assistant abstains. That is the intended behaviour.',
+    // Per-feature state. Readiness is not one thing: the page finder works with
+    // no corpus, no model and no quota, and saying "ready" while generation is
+    // down is something the student then discovers from an error message.
+    status_modes_title: 'What works right now',
+    source_captured: 'captured',
+    source_stale: 'needs re-checking',
+    mode_navigation: 'Page finder',
+    mode_retrieval: 'Approved sources',
+    mode_generation: 'Written answers',
+    mode_on: 'working',
+    mode_off: 'off',
+    status_generation_off: 'Written answers are off right now (the daily limit is spent, or the provider is unavailable). Identity questions and the page finder still work.',
+    status_retrieval_off: 'No approved sources are published, so the assistant abstains on factual questions.',
 
     // --- misc ---------------------------------------------------------------
     footer_note: 'An independent student project at Birzeit University. Official information comes from Ritaj and the relevant offices.',

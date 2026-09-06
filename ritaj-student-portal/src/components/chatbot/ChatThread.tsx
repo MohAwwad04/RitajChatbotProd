@@ -62,7 +62,9 @@ export function ChatThread({ messages, thinking }: { messages: ChatMessage[]; th
             {message.role === 'assistant' && (
               <span className="message-author">{s.assistant_name} <i>{s.verified}</i></span>
             )}
-            <div className="message-bubble"><p>{message.content}</p></div>
+            <div className={`message-bubble ${message.failed ? 'is-failed' : ''}`}>
+              <p>{message.content}</p>
+            </div>
             {message.role === 'assistant' && message.images && message.images.length > 0 && (
               <div className="message-team">
                 {message.images.map((img) => (
@@ -73,7 +75,45 @@ export function ChatThread({ messages, thinking }: { messages: ChatMessage[]; th
                 ))}
               </div>
             )}
-            {message.role === 'assistant' && message.links && message.links.length > 0 && (
+            {/* The pages the answer rested on: title, Ritaj host, capture date,
+                and whether the snapshot is past its refresh window. A student
+                who can see WHEN a page was captured can judge a stale answer
+                for themselves; "verified" on its own cannot be judged at all.
+                Never rendered on a failed turn — a refusal must not arrive
+                wearing the evidence of an answer. */}
+            {message.role === 'assistant' && !message.failed
+              && message.sources && message.sources.length > 0 && (
+              <ul className="message-sources">
+                {message.sources.map((source) => (
+                  <li key={`${source.url ?? source.title}`}>
+                    <strong>{source.title}</strong>
+                    {source.host && <span className="message-sources__host">{source.host}</span>}
+                    {source.asOf && (
+                      <span className="message-sources__date">{s.source_captured} {source.asOf}</span>
+                    )}
+                    {source.stale && <em className="message-sources__stale">{s.source_stale}</em>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {/* A reviewed destination, re-validated client-side before it got
+                here. It always requires a click: the assistant offers a page,
+                it never navigates on its own. */}
+            {message.role === 'assistant' && !message.failed && message.navigation && (
+              <div className="message-navigation">
+                <a
+                  href={message.navigation.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {message.navigation.label}
+                  <GeneratedIcon name="arrow-up" size={13} rotate={45} />
+                </a>
+                {message.navigation.authRequired && <small>{s.nav_auth}</small>}
+              </div>
+            )}
+            {message.role === 'assistant' && !message.failed
+              && message.links && message.links.length > 0 && (
               <div className="message-links">
                 {message.links.map((link) => (
                   <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">

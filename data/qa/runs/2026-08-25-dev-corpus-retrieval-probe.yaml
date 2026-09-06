@@ -1,0 +1,91 @@
+# Retrieval probe, NOT a QA run — and the difference matters.
+#
+# This measures whether the Phase 3 intent layer changes which source the
+# equivalence-group questions retrieve. It was run against the QUARANTINED
+# DEVELOPMENT CORPUS, because that is the only corpus that exists: every record
+# in data/sources.yaml is `approved: false`, and data/corpus/CURRENT names no
+# version.
+#
+# ## Why this is suggestive and not evidence
+#
+#   * The dev corpus is not the release corpus and never will be. Its documents
+#     are off-domain (www.birzeit.edu and worse), several sections are marked
+#     SAMPLE, and its chunks carry no language or provenance metadata — so the
+#     language penalty and the effective-window penalty are both inert here.
+#   * n = 6 questions across 2 groups. That is not a measurement of a rate.
+#   * The live failure does not reproduce here at all. On this corpus every
+#     variant retrieved SOMETHING before the change (0 abstentions), while the
+#     live deployment abstained on r2-01 and r2-07 against a different index
+#     with its own calibration. The thing that was broken in production cannot
+#     be observed locally, so "it is fixed" is not a claim this probe can
+#     support.
+#
+# NOTHING WAS TUNED AGAINST THIS. `min_relevance`, the language penalty and
+# top-k are unchanged. The plan reserves calibration for the approved corpus
+# with a held-out AR/EN set, and fitting them here — on a corpus that is not the
+# target and on the same six questions the fix was written for — would be
+# selection leakage wearing a lab coat.
+
+run: 2026-08-25-dev-corpus-retrieval-probe
+kind: retrieval-probe
+target: local, data/quarantine (92 chunks, embedded Qdrant)
+corpus_version: null
+corpus_note: >-
+  Quarantined development corpus. Off-domain sources, partly SAMPLE placeholder
+  text, no language/provenance metadata. Not the release corpus.
+measures: top-1 retrieved source id, before vs. after the Phase 3 change
+metric_note: >-
+  "before" reruns the old funnel in-process — one query (the student's words),
+  dense + BM25, RRF, cross-encoder, same abstention floor. "after" is the
+  shipped path.
+
+results:
+  - group: admission-apply
+    case_ids: [r1-03, r2-07, r2-01, r2-09]
+    outcome: unchanged
+    distinct_sources_before: 2
+    distinct_sources_after: 2
+    abstentions_before: 0
+    abstentions_after: 0
+    detail: >-
+      Three variants retrieve `admission_how_to_apply`; the English "register at
+      Birzeit" phrasing retrieves `admission_and_registration`. Both are
+      admission documents in this corpus, so the split is between two plausible
+      sources rather than between an answer and an abstention — which is not the
+      live failure and cannot stand in for it.
+
+  - group: new-student-exams
+    case_ids: [r2-03, r2-06]
+    outcome: unified
+    distinct_sources_before: 2
+    distinct_sources_after: 1
+    abstentions_before: 0
+    abstentions_after: 0
+    detail: >-
+      «هل يوجد امتحانات للطلبة الجدد؟» moved from `admission_how_to_apply` to
+      `english_placement_and_language`, which is where the misspelled variant
+      «في امتحانات للجداد في الجامعة؟» already landed. The two phrasings now
+      agree, and on the more specific source.
+
+what_this_changed_in_the_design: >-
+  The first version of the fix widened RECALL only — it fused a second ranking
+  from the reviewed canonical query and reranked against the student's words
+  alone. This probe showed it changing nothing, and the reason is structural:
+  abstention is decided by the cross-encoder's score against the question AS
+  TYPED, so a passage that recall now finds can still be dropped by the floor
+  for exactly the reason it was missed. Candidates are now scored against both
+  queries and keep the best score. That is what produced the one unified group
+  above.
+
+what_is_still_unmeasured:
+  - >-
+    Whether the live abstentions (r2-01, r2-07) are fixed. They do not reproduce
+    on this corpus, so this probe cannot say.
+  - >-
+    Whether the admission-apply group unifies on an approved corpus. On the dev
+    corpus it splits between two admission documents; with one approved
+    admission source there would be one place to land, but that is reasoning,
+    not a measurement.
+  - >-
+    Any rate — false-refusal, wrong-source, or equivalence — over more than
+    these six questions.

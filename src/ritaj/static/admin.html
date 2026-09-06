@@ -197,6 +197,11 @@
     .logentry__q b, .logentry__a b { display: inline-block; width: 16px; color: var(--accent); }
     .logentry__a { color: var(--text); opacity: .92; }
     .logentry__tags { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+    /* Aggregate mode: say what is not stored, then show what is. */
+    .logentry__aggregate { display: grid; gap: 4px; margin: 4px 0; font-size: 12px; line-height: 1.55; }
+    .logentry__note { color: var(--muted); font-style: italic; }
+    .logentry__note code { font-style: normal; }
+    .logentry__facts { color: var(--text); opacity: .92; font-family: ui-monospace, monospace; font-size: 11px; }
   </style>
 </head>
 <body>
@@ -657,6 +662,36 @@
       try {
         const { entries } = await (await fetch("/admin/log")).json();
         if (!entries.length) { out.innerHTML = '<div class="loading">No interactions logged yet. Ask the assistant something at <code>/</code>, then refresh.</div>'; return; }
+        // CHAT_LOG_MODE=aggregate (the default) stores NO question or answer
+        // text — only what operating the service needs. This block used to
+        // render `<b>Q</b> ${e.question}` unconditionally, and `esc(undefined)`
+        // returns "", so every entry showed a bare "Q" and a bare "A" as though
+        // the text had been lost. It had not been: it was never written, by
+        // design. Absence has to be reported as absence, or an operator reads a
+        // working privacy control as a broken log.
+        const body = e => {
+          if (e.question !== undefined || e.answer !== undefined) {
+            return `<div class="logentry__q"><b>Q</b> ${esc(e.question)}</div>
+                    <div class="logentry__a"><b>A</b> ${esc(e.answer)}</div>`;
+          }
+          // What aggregate mode DOES have. Enough to answer "is the corpus
+          // answering, and how fast?" without the student's words.
+          const facts = [
+            e.question_chars !== undefined ? `question ${e.question_chars} chars` : null,
+            e.answer_chars !== undefined ? `answer ${e.answer_chars} chars` : null,
+            e.latency_ms ? `${Math.round(e.latency_ms)} ms` : null,
+            (e.sources && e.sources.length) ? `sources: ${e.sources.map(esc).join(", ")}` : null,
+            e.error_code ? `error ${esc(e.error_code)}` : null,
+            e.request_id ? `req ${esc(e.request_id)}` : null,
+          ].filter(Boolean).join(" · ");
+          return `<div class="logentry__aggregate">
+            <span class="logentry__note">Text not stored — CHAT_LOG_MODE is
+            <code>aggregate</code>. Raw questions and answers need an explicit
+            opt-in and a stated retention period (CHAT_LOG_MODE=full).</span>
+            ${facts ? `<span class="logentry__facts">${facts}</span>` : ""}
+          </div>`;
+        };
+
         out.innerHTML = entries.map(e => {
           const when = (e.ts || "").replace("T", " ").replace("+00:00", " UTC");
           const tag = e.blocked
@@ -668,8 +703,7 @@
             .filter(Boolean).join(" · ");
           return `<div class="logentry">
             <div class="logentry__meta"><span>${esc(who)}</span><span>${esc(when)}</span></div>
-            <div class="logentry__q"><b>Q</b> ${esc(e.question)}</div>
-            <div class="logentry__a"><b>A</b> ${esc(e.answer)}</div>
+            ${body(e)}
             <div class="logentry__tags">${tag} ${flags}</div>
           </div>`;
         }).join("");

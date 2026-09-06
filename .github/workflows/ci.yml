@@ -79,6 +79,28 @@ jobs:
       - name: Navigation registry
         run: python scripts/check_navigation.py
 
+      # --- QA remediation gates (layer 1: model-free, every commit) ----------
+      #
+      # The QA set is normalized, complete, and unedited. The source report
+      # miscounted itself; this is what stops the normalized copy from doing the
+      # same, and it fails if an observation is rewritten to match a fix.
+      - name: QA observation set
+        run: python scripts/check_qa_cases.py
+
+      # Every query intent can actually fire. Intent patterns are matched over
+      # normalized Arabic, so a pattern written in ordinary orthography silently
+      # never matches — three of the first five had exactly that bug, and the
+      # only symptom is the QA failure the file was written to fix, still
+      # failing.
+      - name: Query intents and reviewed aliases
+        run: python scripts/check_query_intents.py
+
+      # Server, extension and portal must enforce the same URL policy. Three
+      # copies exist so a client never trusts the response it is checking; that
+      # only buys safety while they agree, and copies drift silently.
+      - name: Client URL policy parity
+        run: python scripts/check_client_parity.py
+
       # Minimal permissions, and navigation.js's allowlist matches the registry.
       - name: Extension manifest and allowlist
         run: python scripts/check_extension.py

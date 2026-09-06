@@ -25,6 +25,7 @@ const ALLOWED_PATHS = new Set([
   '/academic-calendar',
   '/hemis/courses',
   '/bzu-msgs/boards',
+  '/users/recover-pwd',
 ])
 
 const SAFE_QUERY_KEYS = {
@@ -42,6 +43,17 @@ export function destinationProblem(rawUrl) {
   // Whitespace and backslashes let a URL be re-parsed differently by whatever
   // reads it next; reject rather than normalise.
   if (/[\s\\]/.test(rawUrl)) return 'contains whitespace or a backslash'
+  // C0/C1 control characters, plus the bidirectional overrides that make a URL
+  // *render* as one string while it *resolves* to another. links.js has always
+  // had this; destinationProblem did not, which meant the citation policy was
+  // stricter than the policy guarding chrome.tabs.create() — the wrong way
+  // round. Found by scripts/check_client_parity.py comparing the two rule sets.
+  // Written as \u escapes, not literal bytes, so the rule survives a
+  // copy-paste or an editor that strips unprintables.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(rawUrl)) {
+    return 'contains control or bidirectional-override characters'
+  }
   // "//host/path" inherits the current scheme — a classic host-smuggling shape.
   if (rawUrl.startsWith('//')) return 'scheme-relative'
   // Traversal is judged on the RAW string, before parsing. `new URL()` resolves

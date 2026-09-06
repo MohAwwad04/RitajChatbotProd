@@ -97,21 +97,39 @@
     removing the extension. That erases it immediately and completely.</p>
 
     <h2>4. What is stored on our server</h2>
-    <p>By default the server keeps <strong>aggregate operational records only</strong>:
-    when a request happened and how long it took; whether the answer was grounded,
-    repaired, refused or abstained; which approved Ritaj documents were used; an error
-    code if something failed; the random session id and client label; and the
-    <em>length</em> of your question and answer, not their text.</p>
-    <p><strong>The text of your questions and answers is not stored</strong> in this mode.</p>
-    <p>Server logs record a coarsened form of your IP address (e.g.
+    <p class="callout"><strong>During this pilot, the text of your questions and the
+    assistant's answers is stored on our server for 7 days.</strong> This changed on
+    25 August 2026. An earlier version of this policy said the text was not stored;
+    that is no longer true, and this section says what is true now.</p>
+    <p>Each interaction is recorded as: when it happened and how long it took; whether
+    the answer was grounded, repaired, refused or abstained; which approved Ritaj
+    documents were used; an error code if something failed; the random session id and
+    client label; and <strong>the text of your question and of the answer</strong>.</p>
+    <p><strong>Identifiers are masked before anything is written.</strong> Student and
+    national id numbers, email addresses and phone numbers are replaced with a marker,
+    automatically, on the way in — so a message like "my id is 1191234" is stored with
+    that number already removed. Masking is not perfect, and it is applied by pattern:
+    please do not type anything into the chat that you would not want a maintainer to
+    read.</p>
+    <p>Server logs also record a coarsened form of your IP address (e.g.
     <code>192.0.x.x</code>) for abuse control and rate limiting, plus a random
-    per-request id. Identifiers such as student ids, emails and phone numbers are masked
-    before anything is written. Records are deleted after <strong>30 days</strong>.</p>
-    <h3>If raw conversations are ever stored</h3>
-    <p>A "full" logging mode exists for a supervised pilot. It would store redacted
-    conversation text. It is <strong>off</strong>, and turning it on requires a clear
-    in-product opt-in and a stated retention period first. If you were not asked, it is
-    not on.</p>
+    per-request id.</p>
+    <p><strong>Everything above is deleted after 7 days.</strong> Deletion is enforced
+    both when the log is read and when it is written to, so an expired record stops
+    being visible and then stops existing.</p>
+    <h3>Who can see it</h3>
+    <p>Only the project maintainers, through an operator console that requires a login.
+    It is not public, it is not shared with Birzeit University, it is not sold, and it
+    is not used to train any model.</p>
+    <h3>Why it is stored at all</h3>
+    <p>To see which questions the assistant answers badly. This is a student project
+    with a small pilot, and the alternative is guessing. When the pilot ends, this
+    returns to aggregate-only records — counts and timings with no text.</p>
+    <h3>If you would rather it were not stored</h3>
+    <p>Do not use the assistant during the pilot, or avoid typing anything you would not
+    want read. There is currently no per-student opt-out; if you want your records
+    removed sooner than 7 days, contact the maintainers with the reference number shown
+    under an error, or the time you used it.</p>
 
     <h2>5. Opening Ritaj pages</h2>
     <p>Some answers offer a button such as <strong>Open course registration</strong>. If

@@ -84,6 +84,65 @@ _PII_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("payment card", re.compile(r"\b(?:\d[ -]?){13,19}\b")),
 ]
 
+# Text that announces itself as not-real. Every marker here appears in the
+# withdrawn corpus: `data/quarantine/` carries 39 `SAMPLE` markers, including
+# section headings like "## Letter grades and points (SAMPLE — verify against
+# official regulations)" and a preamble reading "Items marked (SAMPLE) are
+# illustrative placeholders so the assistant can answer". Those sections were
+# indexed and citable, and the answer layer had no way to tell them from a real
+# page — which is exactly how a fabricated grading scale reaches a student under
+# a citation.
+#
+# Uppercase-only for the ASCII markers, deliberately. A page that discusses "a
+# sample of applicants" is real Ritaj prose; `SAMPLE` shouted in a heading is a
+# note the author left for themselves.
+_PLACEHOLDER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("SAMPLE marker", re.compile(r"\bSAMPLE\b")),
+    ("PLACEHOLDER marker", re.compile(r"\bPLACEHOLDERS?\b")),
+    ("TBD/TODO/FIXME marker", re.compile(r"\b(?:TBD|TODO|FIXME|XXX)\b")),
+    ("lorem ipsum", re.compile(r"\blorem\s+ipsum\b", re.I)),
+    ("illustrative placeholder note", re.compile(r"illustrative placeholders?", re.I)),
+    # Arabic equivalents a reviewer might leave in an exported page.
+    ("Arabic placeholder marker", re.compile(r"نص\s*تجريبي|بيانات\s*تجريبيه?|مثال\s*توضيحي")),
+]
+
+# How a snapshot was obtained. The rule this encodes (roadmap §2.3, restated in
+# the remediation plan) is that content must come from Ritaj itself, through a
+# path a person is authorized to use — never from a search result, a third-party
+# cache, or an automated fetch that stepped around the site's challenge.
+#
+# `ritaj.birzeit.edu` answers 403 to every automated request, so a record
+# claiming an automated fetch is either wrong about where its content came from
+# or describes something that should not have been done. Either way it must not
+# be indexed, which is why the invalid values are enumerated rather than left to
+# a free-text field nobody reads.
+ACQUISITION_METHODS = {
+    "signed-out-human-save": "a reviewer opened the public page signed out and saved it",
+    "content-owner-export": "the owning office exported the content and sent it",
+    "computer-center-export": "an authorized Computer Center export or API response",
+}
+REJECTED_ACQUISITION = {
+    "search-result": "copied from a search engine result or snippet",
+    "third-party-cache": "copied from a cache or mirror, not from Ritaj",
+    "automated-fetch": "fetched by a script — Ritaj answers 403 to automation",
+    "unknown": "provenance not recorded",
+}
+
+# What kind of fact a record is allowed to be quoted for. Used by the answer
+# layer to refuse combining, say, a per-credit rate with a program's total hours
+# when the two do not describe the same program and period (Phase 4).
+FACT_KINDS = {
+    "prose",                  # general procedural text, no headline number
+    "fee-per-credit",
+    "fee-seat-reservation",
+    "fee-semester-estimate",
+    "fee-program-total",
+    "plan-total-hours",
+    "campus-map",
+    "program-hierarchy",
+    "calendar",
+}
+
 
 @dataclass
 class Problem:
@@ -119,6 +178,19 @@ class Source:
     effective_to: str | None = None
     navigation: dict | None = None
     notes: str | None = None
+    # How the snapshot was obtained. Required before approval — see
+    # ACQUISITION_METHODS. A record cannot be indexed on the strength of "it
+    # came from somewhere".
+    acquisition: str | None = None
+    # --- entity binding (Phase 4) -------------------------------------------
+    # A number is only usable if it is known WHAT it is about. `program_id` ties
+    # a record to one program, `fact_type` says what kind of figure it carries,
+    # and `cohort` says which intake year it applies to. Without these, a
+    # per-credit rate and a program's total hours look like two facts about the
+    # same thing and get multiplied together.
+    program_id: str | None = None
+    fact_type: str | None = None
+    cohort: str | None = None
     raw: dict = field(default_factory=dict)
 
     # --- derived ------------------------------------------------------------
@@ -229,6 +301,16 @@ def scan_pii(text: str) -> list[str]:
     return [label for label, pattern in _PII_PATTERNS if pattern.search(text)]
 
 
+def scan_placeholders(text: str) -> list[str]:
+    """Names of placeholder markers found in `text` (never the surrounding text).
+
+    A hit is fatal for an approved record. There is no "mostly real" document:
+    if a section is marked as illustrative, the assistant will cite it exactly
+    as confidently as the rest of the page.
+    """
+    return [label for label, pattern in _PLACEHOLDER_PATTERNS if pattern.search(text)]
+
+
 # --- manifest loading + validation -------------------------------------------
 def load_manifest(path: Path | None = None) -> list[dict]:
     """Read data/sources.yaml. Missing file = empty manifest (not an error)."""
@@ -295,9 +377,36 @@ def validate(source: Source, *, check_content: bool = True) -> list[Problem]:
     if start and end and end < start:
         bad("effective_to", "is before effective_from")
 
+    # Acquisition is checked for every record that names one, approved or not:
+    # a queue entry that already claims it was scraped is a problem now, not
+    # after someone ticks `approved`.
+    if source.acquisition is not None:
+        if source.acquisition in REJECTED_ACQUISITION:
+            bad("acquisition",
+                f"{source.acquisition!r} is not an authorized path "
+                f"({REJECTED_ACQUISITION[source.acquisition]})")
+        elif source.acquisition not in ACQUISITION_METHODS:
+            bad("acquisition", f"must be one of {sorted(ACQUISITION_METHODS)}")
+
+    if source.fact_type is not None and source.fact_type not in FACT_KINDS:
+        bad("fact_type", f"must be one of {sorted(FACT_KINDS)}")
+    if source.cohort and not re.fullmatch(r"20\d{2}(?:/20\d{2})?", str(source.cohort)):
+        bad("cohort", "must be a year or academic year, e.g. 2026 or 2026/2027")
+    # A figure with no program attached is the r1-04 failure: a per-credit rate
+    # quoted as though it answered "what does Computer Engineering cost?".
+    if source.fact_type and source.fact_type.startswith(("fee-", "plan-")):
+        if not source.program_id and source.fact_type != "fee-per-credit":
+            bad("program_id", f"a {source.fact_type} record must name the program it describes")
+        if not (source.cohort or source.effective_from):
+            bad("cohort", f"a {source.fact_type} record must state which period it applies to")
+
     if source.approved:
         if not source.approved_by:
             bad("approved_by", "an approved record must name who approved it")
+        if not source.acquisition:
+            bad("acquisition",
+                "an approved record must state how the snapshot was obtained "
+                f"({sorted(ACQUISITION_METHODS)})")
         for missing in (f for f in CONTENT_REQUIRED_FIELDS if not getattr(source, f)):
             bad(missing, "required once a record is approved for indexing")
     elif source.has_content():
@@ -364,6 +473,14 @@ def _validate_content(source: Source) -> list[Problem]:
     found = scan_pii(text)
     if found:
         out.append(Problem(source.id, "content", f"possible personal data: {', '.join(found)}"))
+
+    markers = scan_placeholders(text)
+    if markers:
+        out.append(Problem(
+            source.id, "content",
+            f"placeholder/fabricated text markers: {', '.join(markers)} — "
+            "a snapshot must be the page as published, with nothing filled in",
+        ))
 
     # A source that reads as instructions to the model is an injection vector,
     # whether it was planted or written carelessly. Flag, don't auto-edit.

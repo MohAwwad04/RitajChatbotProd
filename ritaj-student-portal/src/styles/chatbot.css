@@ -530,3 +530,40 @@
   cursor: pointer;
 }
 .name-gate__lang:hover { border-color: var(--green-700); }
+
+
+/* --- QA remediation: failure bubbles, sources, navigation ------------------ */
+
+/* A turn that produced no answer. Rendered differently from an answer because
+   it IS different: it carries no sources, no links and no destination, and the
+   student should be able to tell that at a glance rather than by noticing what
+   is missing. */
+.message-bubble.is-failed {
+  border: 1px solid var(--gold, #c9a227);
+  background: var(--gold-soft, #fdf6e3);
+  white-space: pre-line;
+}
+
+/* The pages an answer rested on. A capture date a student can read is worth
+   more than a "verified" badge they cannot check. */
+.message-sources { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.message-sources li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  padding: 7px 11px; border-radius: 10px;
+  background: var(--surface-2, rgba(0, 0, 0, .035)); font-size: 10px;
+}
+.message-sources strong { font-size: 11px; font-weight: 700; }
+.message-sources__host { color: var(--muted); font-family: ui-monospace, monospace; }
+.message-sources__date { color: var(--muted); }
+.message-sources__stale { font-style: normal; font-weight: 700; color: #87631f; }
+
+/* An offer to change browser state, so it is always a click and never a
+   redirect, and it says up front when Ritaj will ask the student to sign in. */
+.message-navigation { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.message-navigation a {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 14px; border-radius: 12px;
+  background: var(--green-600, #1f7a54); color: #fff;
+  font-size: 11px; font-weight: 700; text-decoration: none;
+}
+.message-navigation small { color: var(--muted); font-size: 10px; }

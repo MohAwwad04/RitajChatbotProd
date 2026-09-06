@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { streamChat, stripCitations } from '../../api/chat'
-import { newSessionId, type ChatMessage, type Conversation } from './chatData'
+import { streamChat, stripCitations, type AnswerSource } from '../../api/chat'
+import { newSessionId, nextMessageId, type ChatMessage, type Conversation } from './chatData'
 import { ChatComposer } from './ChatComposer'
 import { ChatSidebar } from './ChatSidebar'
 import { ChatThread } from './ChatThread'
@@ -85,7 +85,14 @@ export function ChatbotPage({ darkMode, onToggleTheme, onBack, pendingQuestion, 
       if (!content || thinking) return
       const conversationId = currentId
       const now = () => new Date().toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })
-      const userMessage: ChatMessage = { id: Date.now(), role: 'user', content, time: now() }
+      // Ids come from a counter, not from `Date.now()`. Two messages sent inside
+      // the same millisecond used to collide — the user turn took `Date.now()`
+      // and the assistant turn `Date.now() + 1`, so the NEXT user turn could be
+      // handed the id the previous assistant bubble already held. React then
+      // keyed two different messages the same and a patch aimed at one landed on
+      // the other, which is how a fresh quota error appeared beside the previous
+      // answer's content (QA case r1-12).
+      const userMessage: ChatMessage = { id: nextMessageId(), role: 'user', content, time: now() }
       // Conversation memory: replay the visible transcript (before this message)
       // so the backend can resolve follow-ups. The server bounds it again.
       const history = messages
@@ -96,29 +103,66 @@ export function ChatbotPage({ darkMode, onToggleTheme, onBack, pendingQuestion, 
       setInput('')
       setThinking(true)
 
-      // Stream the real answer from the RAG backend into a single assistant
-      // bubble, created on the first event (so "thinking" shows until then) and
-      // updated in place as tokens / repair / block events arrive.
-      const assistantId = Date.now() + 1
+      // Stream the real answer into a single assistant bubble, created on the
+      // first event (so "thinking" shows until then) and updated in place as
+      // tokens / repair / block events arrive.
+      //
+      // Every piece of per-answer state is declared HERE, inside the send, and
+      // nothing is carried over from the previous turn. That is what makes a
+      // failed turn incapable of showing the last turn's content.
+      const assistantId = nextMessageId()
       let created = false
+      let pendingSources: AnswerSource[] | null = null
       let text = ''
+      let streamed = false      // has any answer content actually arrived?
       // `full` keeps citations so the streaming math is exact; `shown` is what
       // the student sees, with the [n] markers stripped.
+      const patchAssistant = (update: (message: ChatMessage) => ChatMessage) =>
+        patchMessages(conversationId, (current) =>
+          current.map((m) => (m.id === assistantId ? update(m) : m)),
+        )
+
       const render = (full: string) => {
         text = full
+        streamed = true
         const shown = stripCitations(full)
         if (!created) {
           created = true
           setThinking(false)
           patchMessages(conversationId, (current) => [
             ...current,
-            { id: assistantId, role: 'assistant', content: shown, time: now() },
+            {
+              id: assistantId, role: 'assistant', content: shown, time: now(),
+              // Sources arrive before the first token, so they are held until
+              // there is a bubble to attach them to. Patching a message that
+              // does not exist yet is a silent no-op, which is how the source
+              // list would otherwise be lost on every streamed answer.
+              ...(pendingSources ? { sources: pendingSources } : {}),
+            },
           ])
         } else {
-          patchMessages(conversationId, (current) =>
-            current.map((m) => (m.id === assistantId ? { ...m, content: shown } : m)),
-          )
+          patchAssistant((m) => ({ ...m, content: shown }))
         }
+      }
+
+      // An error replaces the bubble outright rather than updating it. Anything
+      // already attached to this turn — links, images, sources, a navigation
+      // button — is cleared, because it belonged to an answer that is not being
+      // shown. A refusal must not arrive wearing the evidence of an answer.
+      const renderFailure = (message: string) => {
+        setThinking(false)
+        const failure: ChatMessage = {
+          id: assistantId, role: 'assistant', content: message, time: now(),
+          failed: true, links: undefined, images: undefined,
+          sources: undefined, navigation: undefined,
+        }
+        if (!created) {
+          created = true
+          patchMessages(conversationId, (current) => [...current, failure])
+        } else {
+          patchAssistant(() => failure)
+        }
+        text = ''
       }
 
       streamChat(
@@ -127,19 +171,30 @@ export function ChatbotPage({ darkMode, onToggleTheme, onBack, pendingQuestion, 
           onToken: (delta) => render(text + delta),
           onBlocked: (answer) => render(answer),
           onRepair: (answer) => render(answer),
-          // Attach the cited-page links to the (already-created) bubble.
+          // Attach the cited-page link to the (already-created) bubble. Already
+          // validated against the citation policy in api/chat.ts.
           onLinks: (links) => {
             if (!links.length) return
-            patchMessages(conversationId, (current) =>
-              current.map((m) => (m.id === assistantId ? { ...m, links } : m)),
-            )
+            patchAssistant((m) => (m.failed ? m : { ...m, links }))
           },
-          // "Who made this?" — render the credit text and attach the photos.
+          // The pages this answer rested on: title, host, capture date, stale
+          // state. Sources arrive BEFORE the first token, so the bubble may not
+          // exist yet — hold them and attach on the first render.
+          onSources: (sources) => {
+            if (!sources.length) return
+            pendingSources = sources
+            patchAssistant((m) => (m.failed ? m : { ...m, sources }))
+          },
+          // A reviewed destination, already re-validated client-side. Never a
+          // model-produced URL, and never attached to a failed turn.
+          onNavigation: (action) => {
+            patchAssistant((m) => (m.failed ? m : { ...m, navigation: action }))
+          },
+          // A product fact (identity / audience / official status / creator) —
+          // render the text and attach the photos when there are any.
           onAbout: (answer, images) => {
             render(answer)
-            patchMessages(conversationId, (current) =>
-              current.map((m) => (m.id === assistantId ? { ...m, images } : m)),
-            )
+            if (images.length) patchAssistant((m) => ({ ...m, images }))
           },
           // Prefer our own wording for a known code, then whatever the server
           // wrote, and only fall back to the generic "couldn't reach" line when
@@ -152,7 +207,17 @@ export function ChatbotPage({ darkMode, onToggleTheme, onBack, pendingQuestion, 
               (code && s.error_codes[code]) || message || s.error_connect
             // The reference is what lets a student report a failure without
             // repeating their question; only shown when the server issued one.
-            render(text || (requestId ? `${reason}\n\n${s.error_reference}: ${requestId}` : reason))
+            const shown = requestId ? `${reason}\n\n${s.error_reference}: ${requestId}` : reason
+            if (streamed) {
+              // Tokens were already rendered and read. Replacing them would be
+              // its own kind of lie, so the error is appended and the partial
+              // answer is left visibly incomplete.
+              patchAssistant((m) => ({ ...m, content: `${m.content}\n\n${shown}`, failed: true }))
+              return
+            }
+            // Nothing was streamed: the turn produced no answer at all, so the
+            // bubble holds the refusal ALONE.
+            renderFailure(shown)
           },
           onDone: () => setThinking(false),
         },

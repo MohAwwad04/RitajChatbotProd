@@ -10,11 +10,32 @@
 #   sha256         hash of the stored snapshot; a mismatch fails the build
 #   content_path   the snapshot file, relative to data/
 #
-# STATUS (4 Aug 2026): every record below is `approved: false` and has no
+#   acquisition    how the snapshot was obtained — one of
+#                  signed-out-human-save / content-owner-export /
+#                  computer-center-export. A record that cannot name an
+#                  authorized path is describing content that came from
+#                  somewhere else, and is refused.
+#
+# A record carrying a headline number also has to say what the number is ABOUT:
+#   fact_type      what kind of figure it carries (fee-per-credit,
+#                  plan-total-hours, campus-map, …; see source_policy.FACT_KINDS)
+#   program_id     which program, for a program-specific fee or plan
+#   cohort         which intake year the figure applies to
+# Without those, a per-credit rate and a program's total hours look like two
+# facts about the same thing — which is how QA case r1-04 got a generic rate
+# offered as Computer Engineering's tuition.
+#
+# STATUS (25 Aug 2026): every record below is `approved: false` and has no
 # snapshot. This is the review queue, not the corpus. Nothing can be indexed
 # into production yet because no authorized acquisition path exists — direct
 # fetches of ritaj.birzeit.edu return a Cloudflare managed challenge (403),
 # which must not be bypassed. See data/quarantine/README.md.
+#
+# The development corpus that WAS published (`unverified-2026-08-20`) has been
+# withdrawn: data/corpus/CURRENT names no version, and REQUIRE_VERIFIED_CORPUS
+# refuses to serve an artifact whose manifest says `verified: false`. Factual
+# chat answers NO_CORPUS until an approved artifact exists; the page finder is
+# unaffected.
 #
 # To promote a record:
 #   1. Acquire the page through an authorized path (roadmap §2.3): a Computer
@@ -140,3 +161,130 @@
     Announcements age fast and are user-authored, which makes them both the
     stalest and the most likely injection vector. Index only if a content owner
     approves ingestion, and keep the daily refresh.
+
+# ---------------------------------------------------------------------------
+# Added 2026-08-25 — QA remediation, Phase 1.
+#
+# Every record below is a DISCOVERY CANDIDATE for a question the two-round QA
+# pass got wrong or answered from unverified material. Each names the QA case it
+# would fix, so a reviewer can see what is riding on it. None is approved, and
+# none may be approved without:
+#
+#   1. an authorized acquisition (`acquisition:` — a reviewer saving the public
+#      page while signed out, or an export from the owning office). Ritaj
+#      answers 403 to every automated request and that challenge must not be
+#      bypassed;
+#   2. `fetched_at`, `sha256`, `content_path` filled in from the real snapshot;
+#   3. `approved_by` naming the person or ticket that approved it.
+#
+# NOT LISTED, deliberately: Computer Engineering tuition, its exact plan hours,
+# and the campus gate count (QA cases r1-04, r1-05, r1-10). No stable current
+# public Ritaj source for those has been confirmed, and inventing a plausible
+# URL here would turn "we don't know" into a review task that looks half-done.
+# Until an authorized export exists, those questions must abstain — which is
+# what tests/test_evidence.py holds the answer layer to.
+
+- id: admission-application-ar
+  canonical_url: https://ritaj.birzeit.edu/admission/login
+  title: التقديم للقبول
+  language: ar
+  visibility: public
+  content_kind: html
+  owner: admission-office
+  refresh: daily
+  approved: false
+  fact_type: prose
+  notes: >-
+    The live application entry point for the active intake. Fixes r1-03 / r2-01 /
+    r2-07 / r2-08 / r2-09 — the admission-apply equivalence group, where the same
+    question was answered or refused depending on wording. Capture the ACTIVE
+    term and refresh daily while admission is open; a snapshot of a closed intake
+    answers a question nobody asked. Confirm the signed-out page carries the
+    application instructions rather than only a login form — if it is a bare
+    login, this becomes a navigation destination and not a knowledge record.
+
+- id: password-recovery-ar
+  canonical_url: https://ritaj.birzeit.edu/users/recover-pwd/
+  title: استعادة كلمة المرور
+  language: ar
+  visibility: public
+  content_kind: html
+  owner: computer-center
+  refresh: monthly
+  approved: false
+  fact_type: prose
+  notes: >-
+    Fixes r1-07 (forgotten Ritaj password), which abstained generically. Needs a
+    signed-out confirmation that the page loads and states the recovery steps.
+  navigation:
+    id: password-recovery
+    label_ar: فتح صفحة استعادة كلمة المرور
+    label_en: Open password recovery
+    destination: https://ritaj.birzeit.edu/users/recover-pwd/
+    auth_required: false
+
+- id: university-location
+  canonical_url: https://ritaj.birzeit.edu/university-laws/view-node?node_id=560&root_node_id=551
+  title: عن الجامعة — الموقع
+  language: ar
+  visibility: public
+  content_kind: html
+  owner: computer-center
+  refresh: yearly
+  approved: false
+  fact_type: prose
+  notes: >-
+    Fixes r1-09 (where is Birzeit University), the one abstention the reviewer
+    graded outright wrong. Approve the LOCATION excerpt only, and confirm the
+    page is current enough for it — a university-laws node is a stable place to
+    read a location from and a bad place to read anything that changes.
+
+- id: it-building-location
+  canonical_url: https://ritaj.birzeit.edu/university-laws/view-node?node_id=4128&root_node_id=551
+  title: كلية تكنولوجيا المعلومات — الموقع
+  language: ar
+  visibility: public
+  content_kind: html
+  owner: computer-center
+  refresh: yearly
+  approved: false
+  fact_type: prose
+  notes: >-
+    Fixes r1-12 (where is the IT faculty). Approve ONLY the building/location
+    excerpt. Do not inherit faculty counts or staff numbers from this page: a
+    stale institutional profile is exactly what produced the unsupported
+    nine-faculties answer in r1-11.
+
+- id: bachelor-rules
+  canonical_url: https://ritaj.birzeit.edu/university-laws/view-node?node_id=12850&root_node_id=100
+  title: تعليمات البكالوريوس
+  language: ar
+  visibility: public
+  content_kind: html
+  owner: registration-office
+  refresh: yearly
+  approved: false
+  fact_type: prose
+  notes: >-
+    General bachelor regulations. Tag effective_from/effective_to with the year
+    the regulations took force. NOT a study plan: it must never be used to
+    answer "how many hours is Computer Engineering" (r1-05), which needs the
+    program's own approved plan with a stated cohort.
+
+- id: program-hierarchy-ar
+  canonical_url: https://ritaj.birzeit.edu/hemis/bu/hierarchy?lang=ar
+  title: شجرة الكليات والبرامج
+  language: ar
+  visibility: public
+  content_kind: html
+  owner: registration-office
+  refresh: monthly
+  approved: false
+  fact_type: program-hierarchy
+  notes: >-
+    The current faculty/program tree. Fixes r1-11 (faculty count) properly — a
+    count read from the live hierarchy, with its capture date shown, instead of
+    one carried from a stale profile page. Confirm the Computer Engineering node
+    and its current plan while capturing this. If an English counterpart exists
+    at a distinct URL, add it as its own record; two records may not claim one
+    canonical URL.

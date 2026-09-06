@@ -37,6 +37,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // a source tree that happens to contain files the package excludes.
 //   unzip -q ritaj-assistant-extension.zip -d /tmp/pkg
 //   node scripts/e2e_extension.mjs /tmp/pkg
+// The declared backend. Blackholed at the resolver above, so nothing is
+// actually fetched from it — but it is what a validated asset URL must
+// resolve against, which is the thing under test.
+const BACKEND = 'https://mohawwad04-ritaj-rag.hf.space'
+
 const EXT = process.argv[2]
   ? path.resolve(process.argv[2])
   : path.join(ROOT, 'chrome-extension')
@@ -127,16 +132,78 @@ async function main() {
 
     const extensionId = new URL(worker.url()).host
 
-    await check('the service worker declares the side panel behaviour', async () => {
-      // Proves the API surface the icon click depends on is present and that
-      // setPanelBehavior resolves — the part of "icon opens the panel" that can
-      // be verified without driving the panel itself.
-      const ok = await worker.evaluate(async () => {
-        if (!chrome.sidePanel?.setPanelBehavior) return 'sidePanel API missing'
-        await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
-        return 'ok'
+    await check('the side panel API the icon click depends on is present', async () => {
+      const missing = await worker.evaluate(() => {
+        const need = ['setPanelBehavior', 'getPanelBehavior', 'setOptions', 'getOptions', 'open']
+        return need.filter((fn) => typeof chrome.sidePanel?.[fn] !== 'function')
       })
-      assert.equal(ok, 'ok')
+      assert.deepEqual(missing, [], `sidePanel API incomplete: ${missing}`)
+    })
+
+    await check('the panel is scoped to one tab, not the whole window', async () => {
+      // Read back from CHROME, not from our own source. `side_panel.default_path`
+      // in the manifest enables the panel for every tab, so opening it once put
+      // a study assistant next to the student's email until they closed it by
+      // hand. Both halves of the fix are asserted here because either one alone
+      // is useless:
+      //
+      //   openPanelOnActionClick: false  — otherwise Chrome opens the panel
+      //     itself from the GLOBAL options and action.onClicked never fires, so
+      //     nothing ever gets the chance to scope it to a tab;
+      //   global options enabled: false  — otherwise every tab shows it anyway.
+      //
+      // Polled: onInstalled fires asynchronously, and asserting immediately
+      // after the worker appears is a race that fails perhaps one run in ten.
+      const state = await worker.evaluate(async () => {
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          const behavior = await chrome.sidePanel.getPanelBehavior()
+          const global = await chrome.sidePanel.getOptions({})
+          if (behavior.openPanelOnActionClick === false && global.enabled === false) {
+            return { behavior, global }
+          }
+          await new Promise((r) => setTimeout(r, 50))
+        }
+        return {
+          behavior: await chrome.sidePanel.getPanelBehavior(),
+          global: await chrome.sidePanel.getOptions({}),
+        }
+      })
+      assert.equal(state.behavior.openPanelOnActionClick, false,
+        'Chrome would open the panel itself, from the window-wide options')
+      assert.equal(state.global.enabled, false,
+        'the panel is still enabled for every tab in the window')
+    })
+
+    await check('the toolbar click is handled by the extension', async () => {
+      // With openPanelOnActionClick off, this listener is the ONLY thing that
+      // opens the panel. If it is missing the button does nothing at all.
+      assert.ok(await worker.evaluate(() => chrome.action.onClicked.hasListeners()),
+        'no action.onClicked listener — the toolbar button would be inert')
+    })
+
+    await check('enabling the panel for one tab leaves the window default off', async () => {
+      // The mechanism the click handler uses, exercised against real tabs.
+      const result = await worker.evaluate(async () => {
+        // No url filter, so this needs no "tabs" permission.
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+        if (!tab?.id) return { error: 'no active tab' }
+        await chrome.sidePanel.setOptions({
+          tabId: tab.id, path: 'sidepanel.html', enabled: true,
+        })
+        const forTab = await chrome.sidePanel.getOptions({ tabId: tab.id })
+        const global = await chrome.sidePanel.getOptions({})
+        const other = await chrome.tabs.create({ url: 'about:blank', active: false })
+        const forOther = await chrome.sidePanel.getOptions({ tabId: other.id })
+        await chrome.tabs.remove(other.id)
+        return { forTab, global, forOther }
+      })
+      assert.equal(result.error, undefined, result.error)
+      assert.equal(result.forTab.enabled, true, 'the clicked tab did not get the panel')
+      assert.equal(result.forTab.path, 'sidepanel.html')
+      assert.equal(result.global.enabled, false,
+        'enabling one tab re-enabled the window default')
+      assert.notEqual(result.forOther.enabled, true,
+        'a different tab inherited the panel — this is the bug being fixed')
     })
 
     console.log('\nSide panel page\n')
@@ -332,16 +399,92 @@ async function main() {
     })
 
     await check('a hostile source link is never rendered as an anchor', async () => {
+      // The citation policy was narrowed to the ONE host the source policy
+      // admits into the corpus (2026-08-25). `www.birzeit.edu` used to be the
+      // "real" fixture here, and is now among the rejects: a citation on the
+      // public university site cannot have come from an approved record,
+      // whatever a response body claims.
       const hrefs = await panel.evaluate(async () => {
         const { validateLinks } = await import('./links.js')
         return validateLinks([
-          { label: 'Real', url: 'https://www.birzeit.edu/en/admissions' },
+          { label: 'Real', url: 'https://ritaj.birzeit.edu/reg/instructions' },
+          { label: 'Off the corpus host', url: 'https://www.birzeit.edu/en/admissions' },
           { label: 'Script', url: 'javascript:alert(1)' },
           { label: 'Phish', url: 'https://birzeit.edu.attacker.test/' },
           { label: 'Data', url: 'data:text/html,<script>alert(1)</script>' },
         ]).map((l) => l.url)
       })
-      assert.deepEqual(hrefs, ['https://www.birzeit.edu/en/admissions'])
+      assert.deepEqual(hrefs, ['https://ritaj.birzeit.edu/reg/instructions'])
+    })
+
+    await check('the credit answer renders both team photos in the panel', async () => {
+      // The panel answered "who made this?" correctly and showed nobody: the
+      // `about` event's images were dropped in the stream switch, and the
+      // server's root-relative /static/team/... would have resolved against
+      // chrome-extension://<id> anyway. Two separate faults.
+      //
+      // Driven through the panel's own replay path (storage -> renderThread ->
+      // addBubble -> renderImages) rather than by calling the renderer, which
+      // is module-scoped and deliberately not exposed. The stored shape is the
+      // real one: onImages persists already-validated absolute URLs.
+      await panel.evaluate(async (base) => {
+        await chrome.storage.local.set({ session: { sessionId: 'photos', turns: [
+          { role: 'user', content: 'who made this?' },
+          { role: 'assistant', content: 'Built by two students.', images: [
+            { url: `${base}/static/team/awwad.jpg`, caption: 'محمدخير عواد · Mohammad Awwad' },
+            { url: `${base}/static/team/shamasneh.jpg`, caption: 'محمد شماسنة · Mohammad Shamasneh' },
+          ] },
+        ] } })
+      }, BACKEND)
+      await panel.reload()
+      await panel.waitForSelector('.team img', { timeout: 5_000 })
+      const shown = await panel.evaluate(() =>
+        [...document.querySelectorAll('.team figure')].map((f) => ({
+          src: f.querySelector('img')?.getAttribute('src'),
+          alt: f.querySelector('img')?.getAttribute('alt'),
+          lazy: f.querySelector('img')?.getAttribute('loading'),
+          caption: f.querySelector('figcaption')?.textContent,
+        })))
+      assert.equal(shown.length, 2, 'both photos must render')
+      assert.ok(shown.every((i) => i.src.startsWith(`${BACKEND}/static/team/`)),
+        `photos did not resolve against the backend: ${JSON.stringify(shown)}`)
+      assert.ok(shown[0].alt.includes('عواد') && shown[1].alt.includes('شماسنة'),
+        'each photo must carry its own name as alt text')
+      assert.ok(shown[0].caption.includes('Awwad') && shown[1].caption.includes('Shamasneh'))
+      assert.ok(shown.every((i) => i.lazy === 'lazy'))
+      await panel.evaluate(() => chrome.storage.local.remove('session'))
+      await panel.reload()
+    })
+
+    await check('a tracking pixel offered as a credit photo is never rendered', async () => {
+      // An <img> src is fetched on render, with no click — so this is about the
+      // request never happening, not about the element looking wrong.
+      const survivors = await panel.evaluate(async () => {
+        const { validateImages } = await import('./links.js')
+        return validateImages([
+          { url: 'https://attacker.test/pixel.gif' },
+          { url: '//attacker.test/pixel.gif' },
+          { url: '/static/../../etc/passwd' },
+          { url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' },
+          { url: '/static/team/awwad.jpg' },
+        ], 'https://mohawwad04-ritaj-rag.hf.space')
+      })
+      assert.deepEqual(survivors.map((i) => i.url),
+        ['https://mohawwad04-ritaj-rag.hf.space/static/team/awwad.jpg'])
+    })
+
+    await check('a source row on a foreign host is dropped, not just unlinked', async () => {
+      // A source row is not clickable, which is why it was easy to overlook: it
+      // still lends an answer the authority of a citation.
+      const titles = await panel.evaluate(async () => {
+        const { validateSources } = await import('./links.js')
+        return validateSources([
+          { title: 'Registration', url: 'https://ritaj.birzeit.edu/reg/instructions' },
+          { title: 'Phishing', url: 'https://attacker.test/reg/' },
+          { title: 'Off host', url: 'https://www.birzeit.edu/en/admissions' },
+        ]).map((s) => s.title)
+      })
+      assert.deepEqual(titles, ['Registration'])
     })
 
     await check('clear history empties local storage', async () => {

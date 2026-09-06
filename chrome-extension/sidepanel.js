@@ -10,7 +10,7 @@
 //   * send anything but the student's typed message and the prior turns
 
 import { REGISTRY_VERSION, resolveLocally, usableActions } from './actions.js'
-import { validateLinks } from './links.js'
+import { validateImages, validateLinks, validateSources } from './links.js'
 import { describeTransportFailure, statusCode } from './transport.js'
 import { validateAction } from './navigation.js'
 
@@ -323,6 +323,31 @@ function renderSources(container, sources) {
   container.appendChild(box)
 }
 
+function renderImages(container, images) {
+  if (!images?.length) return
+  const box = document.createElement('div')
+  box.className = 'team'
+  for (const image of images) {
+    const figure = document.createElement('figure')
+    const img = document.createElement('img')
+    // Set via the DOM, never by building markup: `src` here comes from a
+    // response body, and validateImages has already resolved it to a
+    // /static/ path on our own backend. loading="lazy" and the fixed box keep
+    // the panel from jumping while the two photos arrive.
+    img.src = image.url
+    img.alt = image.caption || ''
+    img.loading = 'lazy'
+    figure.appendChild(img)
+    if (image.caption) {
+      const caption = document.createElement('figcaption')
+      caption.textContent = image.caption
+      figure.appendChild(caption)
+    }
+    box.appendChild(figure)
+  }
+  container.appendChild(box)
+}
+
 function renderLinks(container, links) {
   // Every citation is re-validated here against links.js, which knows the
   // official Birzeit hosts and nothing else. This used to assign `a.href`
@@ -564,6 +589,7 @@ function addBubble(role, content, turn) {
   text.textContent = content
   div.appendChild(text)
   if (turn) {
+    renderImages(div, turn.images)
     renderSources(div, turn.sources)
     renderLinks(div, turn.links)
     renderNavigation(div, turn.navigation)
@@ -680,7 +706,12 @@ async function streamChat(message, history, callbacks, signal) {
         case 'token': callbacks.onToken?.(event.text); break
         case 'blocked': callbacks.onReplace?.(event.answer); break
         case 'repair': callbacks.onReplace?.(event.answer); break
-        case 'about': callbacks.onReplace?.(event.answer); break
+        // The credit answer carries the team photos. They were dropped here —
+        // the panel answered "who made this?" correctly and showed nobody.
+        case 'about':
+          callbacks.onReplace?.(event.answer)
+          callbacks.onImages?.(event.images ?? [])
+          break
         case 'links': callbacks.onLinks?.(event.links ?? []); break
         case 'navigation': callbacks.onNavigation?.(event.action); break
         case 'error': callbacks.onError?.(event.code, event.message); break
@@ -761,7 +792,18 @@ async function send(preset) {
     await streamChat(message, history, {
       onToken: (delta) => show(raw + delta),
       onReplace: (answer) => show(answer),
-      onSources: (sources) => { turn.sources = sources },
+      // Validated against the citation policy before they are stored, not at
+      // render: a source row lends an answer authority, and it must not be able
+      // to lend that authority to a host no approved record can live on.
+      onSources: (sources) => { turn.sources = validateSources(sources) },
+      // Resolved against BASE_URL and refused unless they are a /static/ path
+      // on our own backend — the panel runs on chrome-extension://, where a
+      // root-relative path points at a file inside the extension that does not
+      // exist. That is why these never appeared.
+      onImages: (images) => {
+        turn.images = validateImages(images, BASE_URL)
+        if (bubble && turn.images.length) renderImages(bubble, turn.images)
+      },
       onLinks: (links) => {
         if (!links.length) return
         turn.links = links

@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, CircleDashed, RotateCw, X } from 'lucide-react'
-import type { Capabilities } from '../../api/capabilities'
+import { modesOf, type Capabilities } from '../../api/capabilities'
 import { useI18n } from '../../i18n'
 
 type Props = {
@@ -18,14 +18,29 @@ type Props = {
 export function StatusPanel({ open, onClose, capabilities, error, onRetry }: Props) {
   const { s } = useI18n()
 
+  // Read `modes`, not the legacy top-level `ready`. The old line said "ready to
+  // answer" whenever the backend's single flag was true, which stayed true with
+  // the day's provider quota spent and with the circuit breaker open — so the
+  // panel reported health that the very next question disproved.
+  const modes = modesOf(capabilities)
   const state = error
     ? { icon: CircleAlert, tone: 'is-error', text: s.status_unreachable }
-    : !capabilities
+    : !modes
       ? { icon: CircleDashed, tone: 'is-pending', text: s.status_loading }
-      : capabilities.ready
+      : modes.ready
         ? { icon: CircleCheck, tone: 'is-ok', text: s.status_ready }
         : { icon: CircleAlert, tone: 'is-pending', text: s.status_not_ready }
   const StateIcon = state.icon
+
+  // Each capability separately, because they fail separately. The page finder
+  // needs no corpus, no model and no quota; it is the one that survives.
+  const features = modes
+    ? [
+        { label: s.mode_navigation, on: modes.navigation_ready },
+        { label: s.mode_retrieval, on: modes.retrieval_ready },
+        { label: s.mode_generation, on: modes.generation_ready },
+      ]
+    : []
 
   return (
     <aside className={`notifications-panel ${open ? 'is-open' : ''}`} aria-hidden={!open}>
@@ -43,6 +58,21 @@ export function StatusPanel({ open, onClose, capabilities, error, onRetry }: Pro
         <StateIcon size={20} />
         <strong>{state.text}</strong>
       </div>
+
+      {features.length > 0 && (
+        <>
+          <p className="panel-subhead">{s.status_modes_title}</p>
+          <ul className="status-modes">
+            {features.map((feature) => (
+              <li key={feature.label} className={feature.on ? 'is-ok' : 'is-off'}>
+                {feature.on ? <CircleCheck size={16} /> : <CircleAlert size={16} />}
+                <span>{feature.label}</span>
+                <em>{feature.on ? s.mode_on : s.mode_off}</em>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       <dl className="status-facts">
         <div>
@@ -67,7 +97,13 @@ export function StatusPanel({ open, onClose, capabilities, error, onRetry }: Pro
         </div>
       </dl>
 
-      {capabilities && !capabilities.ready && <p className="panel-note">{s.status_abstain_note}</p>}
+      {capabilities?.corpus?.serving_problem && (
+        <p className="panel-note">{capabilities.corpus.serving_problem}</p>
+      )}
+      {modes && !modes.retrieval_ready && <p className="panel-note">{s.status_retrieval_off}</p>}
+      {modes && modes.retrieval_ready && !modes.generation_ready && (
+        <p className="panel-note">{s.status_generation_off}</p>
+      )}
 
       <button className="secondary-button full-button" onClick={onRetry}>
         <RotateCw size={16} /> {s.status_retry}

@@ -23,15 +23,39 @@ from pathlib import Path
 # (src/ritaj/corpus.py -> parents[2] is the repo root), like links.py does.
 CORPUS_ROOT = Path(__file__).resolve().parents[2] / "data" / "corpus"
 CURRENT_POINTER = CORPUS_ROOT / "CURRENT"
+# The version CURRENT pointed at before it was withdrawn. Rollback is "copy this
+# value back into CURRENT", which is a thing a person can do under pressure at
+# 2am; "remember what it used to be" is not.
+PREVIOUS_POINTER = CORPUS_ROOT / "PREVIOUS"
+
+
+def _read_pointer(path: Path) -> str | None:
+    """First non-comment, non-blank line of a pointer file, or None.
+
+    Comments are supported because a withdrawn pointer has to be able to say
+    *why* it is empty. A bare empty file is indistinguishable from a truncated
+    one, and the next person to read it has no way to tell whether the corpus
+    was withdrawn deliberately or lost.
+    """
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in raw.splitlines():
+        text = line.strip()
+        if text and not text.startswith("#"):
+            return text
+    return None
 
 
 def current_version() -> str | None:
     """The corpus version this deployment should serve, or None if unbuilt."""
-    try:
-        version = CURRENT_POINTER.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return version or None
+    return _read_pointer(CURRENT_POINTER)
+
+
+def previous_version() -> str | None:
+    """The version to roll back to, or None if there is nothing to roll back to."""
+    return _read_pointer(PREVIOUS_POINTER)
 
 
 def artifact_dir(version: str | None = None) -> Path | None:
@@ -79,4 +103,43 @@ def summary() -> dict:
         # the safe reading of a missing value is True.
         "verified": bool(man.get("verified", True)),
         "provenance_note": man.get("provenance_note") or "",
+        # Why this artifact may not be answered from, or None when it may be.
+        # Reported next to the version so a student-facing client can say
+        # "factual answers are off" and an operator can see which artifact was
+        # refused, rather than the version simply vanishing from /ready.
+        "serving_problem": serving_problem(version),
+        "rollback_to": previous_version(),
     }
+
+
+def serving_problem(version: str | None = None) -> str | None:
+    """Why the given (default: current) artifact must not answer questions.
+
+    The unverified corpus published on 2026-08-20 is why this exists. It was a
+    deliberate operator decision — publish the quarantined development corpus so
+    the assistant says *something* while an authorized Ritaj acquisition path is
+    pursued — and it worked exactly as feared: the two-round QA pass got
+    confident answers about faculty counts and tuition rates out of documents
+    whose sources are off-domain and partly placeholder text.
+
+    "Do not serve unverified material" is a policy, so it lives in code. Moving
+    the CURRENT pointer alone would leave the next person one one-line edit away
+    from re-publishing it without noticing what they had done.
+
+    Returns None when the artifact may be served.
+    """
+    from .config import settings  # noqa: PLC0415 — avoids an import cycle at load
+
+    version = version or current_version()
+    if not version:
+        return "no corpus version is published"
+    man = manifest(version)
+    if man is None:
+        return f"artifact {version} has no readable manifest"
+    if settings.require_verified_corpus and not bool(man.get("verified", True)):
+        note = " ".join(str(man.get("provenance_note") or "").split())
+        return (
+            f"artifact {version} is marked unverified and REQUIRE_VERIFIED_CORPUS "
+            f"is on — it will not be served" + (f" ({note})" if note else "")
+        )
+    return None

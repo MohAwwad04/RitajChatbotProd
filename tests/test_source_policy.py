@@ -37,14 +37,19 @@ def _approved_with_content(tmp_path, monkeypatch, text="Registration opens in we
     snapshot = tmp_path / "snapshots" / "v1" / "reg.md"
     snapshot.parent.mkdir(parents=True)
     snapshot.write_text(text, encoding="utf-8")
-    return _record(
-        approved=True,
-        approved_by="registration-office / TICKET-142",
-        fetched_at="2026-08-01T00:00:00Z",
-        sha256=sp.sha256_text(text),
-        content_path="snapshots/v1/reg.md",
-        **overrides,
-    )
+    fields = {
+        "approved": True,
+        "approved_by": "registration-office / TICKET-142",
+        # How the snapshot was obtained. Required before approval: Ritaj answers
+        # 403 to every automated request, so a record that cannot name an
+        # authorized path is describing content that came from somewhere else.
+        "acquisition": "signed-out-human-save",
+        "fetched_at": "2026-08-01T00:00:00Z",
+        "sha256": sp.sha256_text(text),
+        "content_path": "snapshots/v1/reg.md",
+    }
+    fields.update(overrides)
+    return _record(**fields)
 
 
 # --- host policy -------------------------------------------------------------
@@ -254,3 +259,108 @@ def test_shipped_manifest_is_valid_and_has_no_approved_records():
     )
     for source in report.sources:
         assert sp.check_url(source.canonical_url) is None
+
+
+# --- QA remediation, Phase 1: provenance and placeholder rules ---------------
+#
+# The withdrawn corpus is the argument for every test below. `data/quarantine/`
+# carries 39 `SAMPLE` markers on real-looking sections (a letter-grade table, an
+# academic-standing table), and its records could not say where any of it came
+# from. Both got indexed, cited and answered from.
+
+def test_a_placeholder_marker_fails_an_approved_record(tmp_path, monkeypatch):
+    record = _approved_with_content(
+        tmp_path, monkeypatch,
+        text=("## Letter grades and points (SAMPLE — verify against official regulations)\n"
+              "A = 4.0\n"),
+    )
+    source, _ = sp.parse(record)
+    problems = sp.validate(source)
+    assert any(p.field == "content" and "placeholder" in p.message for p in problems)
+    assert any(p.fatal for p in problems)
+
+
+@pytest.mark.parametrize("marker", [
+    "SAMPLE", "PLACEHOLDER", "TBD", "TODO", "FIXME", "XXX",
+    "Lorem ipsum dolor", "illustrative placeholders", "نص تجريبي",
+])
+def test_every_declared_placeholder_marker_is_actually_detected(marker):
+    assert sp.scan_placeholders(f"Registration opens in week one. {marker}\n")
+
+
+def test_ordinary_prose_is_not_flagged_as_a_placeholder():
+    """The markers are uppercase-only for a reason: real pages discuss samples."""
+    for text in (
+        "A sample of applicants is interviewed each term.\n",
+        "The registrar examined a random sample of transcripts.\n",
+        "تُؤخذ عينة من الطلبة الجدد لامتحان المستوى.\n",
+    ):
+        assert sp.scan_placeholders(text) == [], text
+
+
+def test_an_approved_record_must_say_how_it_was_acquired(tmp_path, monkeypatch):
+    record = _approved_with_content(tmp_path, monkeypatch)
+    record.pop("acquisition")
+    source, _ = sp.parse(record)
+    assert any(p.field == "acquisition" and p.fatal for p in sp.validate(source))
+
+
+@pytest.mark.parametrize("method", sorted(sp.REJECTED_ACQUISITION))
+def test_an_unauthorized_acquisition_path_is_refused(tmp_path, monkeypatch, method):
+    """Ritaj answers 403 to automation; a record claiming a scrape is refused."""
+    record = _approved_with_content(tmp_path, monkeypatch, acquisition=method)
+    source, _ = sp.parse(record)
+    assert any(p.field == "acquisition" and p.fatal for p in sp.validate(source))
+
+
+@pytest.mark.parametrize("method", sorted(sp.ACQUISITION_METHODS))
+def test_an_authorized_acquisition_path_passes(tmp_path, monkeypatch, method):
+    record = _approved_with_content(tmp_path, monkeypatch, acquisition=method)
+    source, _ = sp.parse(record)
+    assert sp.validate(source) == []
+
+
+def test_a_pending_record_claiming_a_scrape_is_flagged_before_approval(tmp_path, monkeypatch):
+    """Waiting for the `approved` tick to notice is waiting too long."""
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    source, _ = sp.parse(_record(acquisition="automated-fetch"))
+    assert any(p.field == "acquisition" for p in sp.validate(source))
+
+
+# --- entity binding: a number has to be about something ----------------------
+def test_a_fee_record_must_name_its_program_and_period(tmp_path, monkeypatch):
+    """r1-04: a generic per-credit rate was offered as Computer Engineering's fee."""
+    record = _approved_with_content(tmp_path, monkeypatch, fact_type="fee-program-total")
+    source, _ = sp.parse(record)
+    problems = sp.validate(source)
+    assert {p.field for p in problems} >= {"program_id", "cohort"}
+
+
+def test_a_plan_hours_record_must_name_its_program_and_cohort(tmp_path, monkeypatch):
+    """r1-05: total credit hours belong to one program in one intake year."""
+    record = _approved_with_content(tmp_path, monkeypatch, fact_type="plan-total-hours")
+    source, _ = sp.parse(record)
+    assert {p.field for p in sp.validate(source)} >= {"program_id", "cohort"}
+
+
+def test_a_properly_bound_fee_record_passes(tmp_path, monkeypatch):
+    record = _approved_with_content(
+        tmp_path, monkeypatch,
+        fact_type="plan-total-hours", program_id="computer-engineering", cohort="2026/2027",
+    )
+    source, _ = sp.parse(record)
+    assert sp.validate(source) == []
+
+
+def test_a_per_credit_rate_may_be_program_agnostic_but_still_needs_a_period():
+    """A university-wide rate is a real fact; a rate with no year is not."""
+    source, _ = sp.parse(_record(fact_type="fee-per-credit"))
+    fields = {p.field for p in sp.validate(source)}
+    assert "program_id" not in fields
+    assert "cohort" in fields
+
+
+def test_a_nonsense_cohort_or_fact_type_is_refused():
+    assert any(p.field == "cohort" for p in sp.validate(sp.parse(_record(cohort="next year"))[0]))
+    assert any(p.field == "fact_type"
+               for p in sp.validate(sp.parse(_record(fact_type="vibes"))[0]))

@@ -1,165 +1,126 @@
 """Model-free tests for the deterministic page-link layer (links.py).
 
-The link map is loaded from data/links.yaml, but these tests don't depend on its
-exact contents: they monkeypatch links._load_map with a small fixed map so the
-selection logic (citation parsing, dedupe, cap, fallback, no-hallucination) is
-what's under test, not the live YAML. The cache is cleared so the patch takes.
-"""
+Rewritten 2026-08-25 (QA remediation, Phase 1). The link used to come from a
+curated `data/links.yaml` map keyed by document *filename*, while
+manifest-based ingestion writes the source *record id* into `meta["source"]` —
+so the join never matched and an answer from an approved record carried no link
+at all. These tests are therefore written against chunk metadata, which is where
+the canonical URL has always lived.
 
-import pytest
+What is under test: which cited passage the link is taken from, and the refusal
+of any URL the source policy would not admit. There is no map to stub, which is
+the point — there is no longer a second place a URL can come from.
+"""
 
 from ritaj import links
 
-# A tiny fixture map: one doc with two pages, one with a single page, and (by
-# omission) an "unmapped" doc that appears in passages but not here.
-FIXMAP = {
-    "tuition_and_fees.md": [
-        {"label": "Tuition Fees", "url": "https://www.birzeit.edu/en/admissions/tuition-fees-0"},
-    ],
-    "ritaj_portal_and_it.md": [
-        {"label": "Ritaj Portal", "url": "https://ritaj.birzeit.edu/"},
-        {"label": "IT Services", "url": "https://www.birzeit.edu/en/it-services"},
-    ],
-    "library_services.md": [
-        {"label": "BZU Library", "url": "https://www.birzeit.edu/en/study/bzu-library"},
-    ],
-    "many_links.md": [
-        {"label": "L1", "url": "https://example.edu/1"},
-        {"label": "L2", "url": "https://example.edu/2"},
-        {"label": "L3", "url": "https://example.edu/3"},
-        {"label": "L4", "url": "https://example.edu/4"},
-    ],
-}
-
-
-@pytest.fixture
-def fixed_map(monkeypatch):
-    monkeypatch.setattr(links, "_load_map", lambda: FIXMAP)
-    return FIXMAP
+RITAJ = "https://ritaj.birzeit.edu"
 
 
 def _p(*sources):
-    """Build a passages list (chunk, meta) with the given source filenames."""
-    return [(f"chunk for {s}", {"source": s, "title": s}) for s in sources]
+    """Passages (chunk, meta) for the given (id, url[, title]) tuples."""
+    out = []
+    for entry in sources:
+        sid, url = entry[0], entry[1]
+        title = entry[2] if len(entry) > 2 else sid.replace("-", " ")
+        out.append((f"chunk for {sid}", {"source": sid, "title": title, "url": url}))
+    return out
 
 
-def test_returns_url_for_the_cited_doc(fixed_map):
-    # [2] cites the tuition doc -> its verified URL, not the top-1 doc's.
-    passages = _p("ritaj_portal_and_it.md", "tuition_and_fees.md")
-    out = links.links_for(passages, "Most programs are JD 125 per credit hour [2].")
-    assert out == [
-        {"label": "Tuition Fees", "url": "https://www.birzeit.edu/en/admissions/tuition-fees-0"}
-    ]
+REGISTRATION = ("registration-instructions-ar", f"{RITAJ}/reg/instructions", "تعليمات التسجيل")
+CALENDAR = ("academic-calendar-ar", f"{RITAJ}/academic-calendar", "التقويم الأكاديمي")
+BOARDS = ("message-boards", f"{RITAJ}/bzu-msgs/boards", "Message boards")
 
 
-def test_uses_best_ranked_cited_source_only(fixed_map):
-    # Cited as [2] then [1], but only the best-RANKED cited source contributes:
-    # passages are reranked best-first, so passage 0 (tuition) wins — not every
-    # cited doc, and not citation order.
-    passages = _p("tuition_and_fees.md", "library_services.md")
+def test_returns_the_cited_sources_own_page():
+    passages = _p(CALENDAR, REGISTRATION)
+    out = links.links_for(passages, "Follow the registration instructions [2].")
+    assert out == [{"label": "تعليمات التسجيل", "url": f"{RITAJ}/reg/instructions"}]
+
+
+def test_uses_best_ranked_cited_source_only():
+    # Cited as [2] then [1]; passages are reranked best-first, so passage 0 wins
+    # — not citation order, and not every cited doc.
+    passages = _p(REGISTRATION, CALENDAR)
     out = links.links_for(passages, "See [2] and also [1].")
-    assert out == [
-        {"label": "Tuition Fees", "url": "https://www.birzeit.edu/en/admissions/tuition-fees-0"}
-    ]
+    assert out == [{"label": "تعليمات التسجيل", "url": f"{RITAJ}/reg/instructions"}]
 
 
-def test_skips_top_cited_doc_without_links(fixed_map):
-    # Best-ranked cited doc (passage 0) is unmapped; fall through to the next
-    # cited source that actually has links, rather than returning nothing.
-    passages = _p("does_not_exist.md", "tuition_and_fees.md")
+def test_skips_a_cited_doc_with_no_usable_url():
+    # A development chunk (folder scan) carries no URL. Fall through to the next
+    # cited source rather than returning nothing.
+    passages = _p(("dev-doc", ""), REGISTRATION)
     out = links.links_for(passages, "See [1] and [2].")
-    assert out == [
-        {"label": "Tuition Fees", "url": "https://www.birzeit.edu/en/admissions/tuition-fees-0"}
-    ]
+    assert out == [{"label": "تعليمات التسجيل", "url": f"{RITAJ}/reg/instructions"}]
 
 
-def test_dedupes_repeated_doc_and_repeated_url(fixed_map):
-    # The same doc cited twice (and a doc whose URL repeats) yields one link each.
-    passages = _p("tuition_and_fees.md", "tuition_and_fees.md")
-    out = links.links_for(passages, "JD 125 [1]. Again JD 125 [1][2].")
-    assert out == [
-        {"label": "Tuition Fees", "url": "https://www.birzeit.edu/en/admissions/tuition-fees-0"}
-    ]
+def test_dedupes_the_same_page_cited_twice():
+    passages = _p(REGISTRATION, REGISTRATION)
+    out = links.links_for(passages, "Steps [1]. And again [1][2].")
+    assert out == [{"label": "تعليمات التسجيل", "url": f"{RITAJ}/reg/instructions"}]
 
 
-def test_only_best_source_links_not_tangential_docs(fixed_map):
-    # Several docs cited, but only the best-ranked cited source (passage 0,
-    # ritaj_portal_and_it.md) contributes — tuition/library are NOT surfaced.
-    passages = _p(
-        "ritaj_portal_and_it.md",  # 2 urls — passage 0, the primary source
-        "tuition_and_fees.md",     # 1 url — tangential, must be ignored
-        "library_services.md",     # 1 url — tangential, must be ignored
-    )
+def test_only_the_primary_source_contributes():
+    passages = _p(REGISTRATION, CALENDAR, BOARDS)
     out = links.links_for(passages, "[1][2][3]")
-    assert [link["url"] for link in out] == [
-        "https://ritaj.birzeit.edu/",
-        "https://www.birzeit.edu/en/it-services",
-    ]
+    assert [link["url"] for link in out] == [f"{RITAJ}/reg/instructions"]
     assert len(out) <= links.MAX_LINKS
 
 
-def test_caps_single_source_at_max_links(fixed_map):
-    # One source with more than MAX_LINKS URLs is still capped.
-    passages = _p("many_links.md")
-    out = links.links_for(passages, "see [1]")
-    assert len(out) == links.MAX_LINKS == 3
-    assert [link["url"] for link in out] == [
-        "https://example.edu/1", "https://example.edu/2", "https://example.edu/3",
-    ]
-
-
-def test_unmapped_doc_contributes_no_link(fixed_map):
-    # A cited doc absent from the map yields nothing (no fabricated URL).
-    passages = _p("does_not_exist.md")
-    assert links.links_for(passages, "Here it is [1].") == []
-
-
-def test_falls_back_to_top1_when_no_citation(fixed_map):
-    # No [n] markers at all -> use the single best-retrieved (top-1) doc's links.
-    passages = _p("tuition_and_fees.md", "library_services.md")
+def test_falls_back_to_top1_when_the_answer_cited_nothing():
+    passages = _p(REGISTRATION, CALENDAR)
     out = links.links_for(passages, "An answer with no citation markers.")
-    assert out == [
-        {"label": "Tuition Fees", "url": "https://www.birzeit.edu/en/admissions/tuition-fees-0"}
-    ]
+    assert out == [{"label": "تعليمات التسجيل", "url": f"{RITAJ}/reg/instructions"}]
 
 
-def test_out_of_range_citation_is_ignored_then_falls_back(fixed_map):
-    # [9] with only 2 passages is dropped; with no valid citation left, fall back.
-    passages = _p("tuition_and_fees.md", "library_services.md")
+def test_out_of_range_citation_is_ignored_then_falls_back():
+    passages = _p(REGISTRATION, CALENDAR)
     out = links.links_for(passages, "See [9].")
-    assert out == [
-        {"label": "Tuition Fees", "url": "https://www.birzeit.edu/en/admissions/tuition-fees-0"}
-    ]
+    assert out == [{"label": "تعليمات التسجيل", "url": f"{RITAJ}/reg/instructions"}]
 
 
-def test_never_returns_url_absent_from_map(fixed_map):
-    # Property: every URL returned exists in the map (no hallucination path).
-    allowed = {e["url"] for entries in FIXMAP.values() for e in entries}
-    passages = _p("tuition_and_fees.md", "ritaj_portal_and_it.md", "library_services.md")
-    out = links.links_for(passages, "Mix it up [3][1][2] and [2] again.")
-    assert out  # something came back
-    assert all(link["url"] in allowed for link in out)
-
-
-def test_empty_passages_returns_empty(fixed_map):
+def test_empty_passages_returns_empty():
     assert links.links_for([], "[1]") == []
 
 
-def test_no_map_returns_empty(monkeypatch):
-    # A missing/broken links.yaml degrades to no links, never an error.
-    monkeypatch.setattr(links, "_load_map", lambda: {})
-    assert links.links_for(_p("tuition_and_fees.md"), "JD 125 [1].") == []
+# --- the policy, applied to the metadata itself ------------------------------
+def test_an_off_host_url_in_metadata_is_never_rendered():
+    """Metadata is where the URL is stored, not an argument that it is valid."""
+    for url in (
+        "https://www.birzeit.edu/en/admissions",
+        "https://evil-ritaj.birzeit.edu/reg/",
+        "https://ritaj.birzeit.edu.attacker.test/reg/",
+        "http://ritaj.birzeit.edu/reg/",
+        "javascript:alert(1)",
+        "",
+    ):
+        assert links.links_for(_p(("x", url)), "[1]") == [], url
 
 
-def test_real_yaml_loads_and_maps_a_known_doc():
-    # Smoke-check the actual data/links.yaml: it loads and the tuition doc maps to
-    # the tuition-fees page (this is the acceptance-criteria doc).
-    links._load_map.cache_clear()
-    real = links._load_map()
-    assert "tuition_and_fees.md" in real
-    urls = [e["url"] for e in real["tuition_and_fees.md"]]
-    assert "https://www.birzeit.edu/en/admissions/tuition-fees-0" in urls
-    # Every entry is well-formed (label + url present).
-    for entries in real.values():
-        for e in entries:
-            assert e.get("label") and e.get("url")
+def test_every_returned_url_is_one_a_passage_carried():
+    """Property: no link is produced that no cited chunk claimed."""
+    passages = _p(REGISTRATION, CALENDAR, BOARDS)
+    carried = {meta["url"] for _, meta in passages}
+    out = links.links_for(passages, "Mix it up [3][1][2] and [2] again.")
+    assert out
+    assert all(link["url"] in carried for link in out)
+
+
+def test_the_link_is_the_same_string_the_student_is_shown_as_the_source():
+    """The citation, the source panel and the link cannot drift apart."""
+    passages = _p(REGISTRATION)
+    link = links.links_for(passages, "[1]")[0]
+    assert link["url"] == passages[0][1]["url"]
+    assert link["label"] == passages[0][1]["title"]
+
+
+def test_a_missing_title_falls_back_to_the_url_not_to_nothing():
+    passages = [("chunk", {"source": "x", "url": f"{RITAJ}/reg/", "title": ""})]
+    assert links.links_for(passages, "[1]") == [
+        {"label": f"{RITAJ}/reg/", "url": f"{RITAJ}/reg/"}
+    ]
+
+
+def test_an_over_long_title_is_truncated():
+    passages = [("chunk", {"source": "x", "url": f"{RITAJ}/reg/", "title": "ت" * 400})]
+    assert len(links.links_for(passages, "[1]")[0]["label"]) == 120

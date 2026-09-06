@@ -359,6 +359,17 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(199, 154, 70
 .status-line.is-ok { color: #256e50; background: var(--green-50); }
 .status-line.is-pending { color: #87631f; background: var(--gold-soft); }
 .status-line.is-error { color: #9d4545; background: #f7e5e5; }
+/* Per-capability state. Three rows rather than one verdict, because the parts
+   fail separately: the page finder works with no corpus, no model and no
+   quota. */
+.panel-subhead { margin: 4px 0 8px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.status-modes { display: grid; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; }
+.status-modes li { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; font-size: 11px; }
+.status-modes li span { flex: 1; min-width: 0; }
+.status-modes li em { font-style: normal; font-weight: 700; font-size: 10px; }
+.status-modes li.is-ok { color: #256e50; background: var(--green-50); }
+.status-modes li.is-off { color: #87631f; background: var(--gold-soft); }
+
 .status-facts { margin: 0; }
 .status-facts > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
 .status-facts dt { color: var(--muted); font-size: 10px; }

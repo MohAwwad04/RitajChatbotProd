@@ -13,7 +13,7 @@
 # The model NEVER produces a URL. The most it can do is name an `id` that
 # already exists here (see ADR-002). An unknown id resolves to nothing.
 #
-# STATUS (20 Aug 2026): four actions are live; one is not.
+# STATUS (25 Aug 2026): four actions are live; two are not.
 #
 # Every destination was opened in a signed-out browser by the approver named in
 # each row. `ritaj-home`, `course-registration`, `academic-calendar` and
@@ -158,3 +158,33 @@
     - افتح ريتاج
     - اذهب الى ريتاج
     - افتح بوابه ريتاج
+
+- id: password-recovery
+  label_ar: فتح صفحة استعادة كلمة المرور
+  label_en: Open password recovery
+  destination: https://ritaj.birzeit.edu/users/recover-pwd/
+  # The page a student reaches precisely because they cannot sign in, so it must
+  # be usable signed out — which is also what has to be confirmed before this is
+  # enabled.
+  auth_required: false
+  requires_confirmation: true
+  enabled: false
+  owner: computer-center
+  approved_by: ""   # NOT CHECKED. Requires a signed-out browser confirmation
+                    # that the page loads and carries the recovery steps.
+                    # See data/sources.yaml: password-recovery-ar.
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids: [password-recovery-ar]
+  intents_en:
+    - i forgot my ritaj password
+    - forgot my password
+    - reset my password
+    - recover my ritaj account
+    - open password recovery
+  intents_ar:
+    - نسيت كلمه المرور
+    - نسيت كلمه السر
+    - نسيت الباسورد
+    - استعاده كلمه المرور
+    - كيف اغير كلمه المرور

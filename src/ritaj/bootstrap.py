@@ -97,6 +97,20 @@ def initialize(*, allow_build: bool | None = None) -> dict:
 
     detail: dict = {"corpus_version": corpus.current_version()}
 
+    # Refuse an unverified artifact before anything is copied, opened or
+    # embedded. The message deliberately names the version rather than saying
+    # "no corpus": the difference between "nothing was published" and "what was
+    # published is not allowed to answer" is the whole diagnosis, and /ready
+    # only ever carries the category, so the version has to be in the detail.
+    #
+    # "corpus" in the text is load-bearing — readiness._categorize maps it to
+    # CORPUS_UNAVAILABLE, which is what makes chat answer NO_CORPUS ("factual answers
+    # are switched off; the page finder still works") instead of NOT_READY
+    # ("try again shortly"), which would be advice that can never come true.
+    refusal = corpus.serving_problem()
+    if refusal and corpus.current_version():
+        raise RuntimeError(f"refusing to serve this corpus: {refusal}")
+
     restored = restore_artifact()
     if restored:
         detail["restore"] = restored

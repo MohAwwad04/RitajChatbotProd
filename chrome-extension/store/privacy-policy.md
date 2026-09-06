@@ -59,28 +59,52 @@ extension. That erases it immediately and completely.
 
 ## 4. What is stored on our server
 
-By default the server keeps **aggregate operational records only**:
+> **During this pilot, the text of your questions and the assistant's answers is
+> stored on our server for 7 days.** This changed on 25 August 2026. An earlier
+> version of this policy said the text was not stored; that is no longer true,
+> and this section says what is true now.
+
+Each interaction is recorded as:
 
 - when a request happened, and how long it took;
 - whether the answer was grounded, repaired, refused or abstained;
 - which approved Ritaj documents were used;
 - an error code if something failed;
 - the random session id and the client label;
-- the *length* of your question and answer, not their text.
+- **the text of your question and of the answer**.
 
-**The text of your questions and answers is not stored** in this mode.
+**Identifiers are masked before anything is written.** Student and national id
+numbers, email addresses and phone numbers are replaced with a marker,
+automatically, on the way in — so a message like "my id is 1191234" is stored
+with that number already removed. Masking is applied by pattern and is not
+perfect: please do not type anything into the chat that you would not want a
+maintainer to read.
 
-Server logs record a coarsened form of your IP address (e.g. `192.0.x.x`) for
-abuse control and rate limiting, plus a random per-request id. Identifiers such
-as student ids, emails and phone numbers are masked before anything is written.
+Server logs also record a coarsened form of your IP address (e.g. `192.0.x.x`)
+for abuse control and rate limiting, plus a random per-request id.
 
-Records are deleted after **30 days**.
+**Everything above is deleted after 7 days.** Deletion is enforced both when the
+log is read and when it is written to, so an expired record stops being visible
+and then stops existing.
 
-### If raw conversations are ever stored
+### Who can see it
 
-A "full" logging mode exists for a supervised pilot. It would store redacted
-conversation text. It is **off**, and turning it on requires a clear in-product
-opt-in and a stated retention period first. If you were not asked, it is not on.
+Only the project maintainers, through an operator console that requires a login.
+It is not public, it is not shared with Birzeit University, it is not sold, and
+it is not used to train any model.
+
+### Why it is stored at all
+
+To see which questions the assistant answers badly. This is a student project
+with a small pilot, and the alternative is guessing. When the pilot ends, this
+returns to aggregate-only records — counts and timings with no text.
+
+### If you would rather it were not stored
+
+Do not use the assistant during the pilot, or avoid typing anything you would not
+want read. There is currently no per-student opt-out; if you want your records
+removed sooner than 7 days, contact the maintainers with the reference number
+shown under an error, or the time you used it.
 
 ## 5. Opening Ritaj pages
 

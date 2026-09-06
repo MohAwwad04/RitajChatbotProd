@@ -14,11 +14,26 @@ nightly job), so:
 """
 
 import os
+import tempfile
 
 os.environ.setdefault("STARTUP_INIT", "0")
 os.environ.setdefault("ENVIRONMENT", "development")
 os.environ.setdefault("LLM_DAILY_NEURON_BUDGET", "0")  # budget guard off unless a test sets it
 os.environ.setdefault("LLM_DAILY_CALL_CAP", "0")
+
+# The suite must not write to — or delete from — the developer's real chat log.
+#
+# `chatlog._PATH` is resolved at import from `settings.chat_log_path`, which
+# defaults to `chat_log.jsonl` in the repo root. Any test that exercises a chat
+# route therefore appended to the real file, which was merely untidy until
+# retention started being enforced on append: the next run then rewrote that
+# file and dropped everything past CHAT_LOG_RETENTION_DAYS. That is correct
+# behaviour pointed at the wrong file, and it cost 2,125 local telemetry rows
+# on 2026-08-25 before this line existed.
+os.environ.setdefault(
+    "CHAT_LOG_PATH",
+    os.path.join(tempfile.gettempdir(), "ritaj-test-chat-log.jsonl"),
+)
 
 import pytest  # noqa: E402
 

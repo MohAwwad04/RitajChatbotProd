@@ -1,4 +1,4 @@
-import type { PageLink, TeamImage } from '../../api/chat'
+import type { AnswerSource, NavigationAction, PageLink, TeamImage } from '../../api/chat'
 
 export type ChatMessage = {
   id: number
@@ -7,7 +7,26 @@ export type ChatMessage = {
   time: string
   links?: PageLink[]
   images?: TeamImage[]
+  // A reviewed navigation destination offered with this answer. Validated
+  // client-side before it is rendered — never taken on the response's word.
+  navigation?: NavigationAction
+  // The pages this answer rested on: title, host and capture date.
+  sources?: AnswerSource[]
+  // True when this bubble holds an error rather than an answer. Rendered
+  // differently, and — the point — it can carry nothing else.
+  failed?: boolean
 }
+
+// Message ids must be unique and strictly increasing. They used to be
+// `Date.now()` for the user turn and `Date.now() + 1` for the assistant's, so
+// two messages sent inside the same millisecond produced a COLLISION: the
+// second user turn took the id the previous assistant bubble already had.
+// React then keyed two different messages the same, and a patch aimed at one
+// bubble could land on the other — which is how a fresh quota error ended up
+// rendered beside the previous answer's content (QA case r1-12). A counter
+// cannot collide with itself.
+let _messageId = 0
+export const nextMessageId = (): number => (_messageId += 1)
 
 // One conversation in *this* browser session. Nothing is persisted: the server
 // is stateless by design and the client owns the transcript, so a reload starts

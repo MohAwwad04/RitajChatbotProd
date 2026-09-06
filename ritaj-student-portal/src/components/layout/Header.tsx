@@ -1,5 +1,5 @@
 import { Activity, Languages, Menu, Moon, Search, Sun } from 'lucide-react'
-import type { Capabilities } from '../../api/capabilities'
+import { modesOf, type Capabilities } from '../../api/capabilities'
 import { useI18n } from '../../i18n'
 import { Brand } from '../ui/Brand'
 
@@ -36,7 +36,10 @@ export function Header({
   searchable,
 }: Props) {
   const { s, lang, setLang } = useI18n()
-  const statusTone = error ? 'is-error' : capabilities?.ready ? 'is-ok' : 'is-pending'
+  // `modes.ready` is the AND of the parts. The legacy top-level `ready` stayed
+  // true with generation unavailable, so this dot showed green while every
+  // question came back 429.
+  const statusTone = error ? 'is-error' : modesOf(capabilities)?.ready ? 'is-ok' : 'is-pending'
 
   return (
     <header className="topbar">

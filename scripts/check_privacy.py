@@ -29,6 +29,10 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+# The disclosures are checked against the configuration the service actually
+# runs with, not against numbers restated here. See REQUIRED / LOGGING_CLAIMS.
+from ritaj.config import settings  # noqa: E402
+
 HTML = ROOT / "src" / "ritaj" / "static" / "privacy.html"
 MARKDOWN = ROOT / "chrome-extension" / "store" / "privacy-policy.md"
 SUBMISSION = ROOT / "chrome-extension" / "store" / "SUBMISSION.md"
@@ -53,13 +57,52 @@ FORBIDDEN = [
 ]
 
 # Every document must positively state these.
+#
+# The retention and logging-mode entries are DERIVED from the running config,
+# not written down here. A gate that restates a constant is a second copy of it,
+# and the two drift: this file said "30 days" while the deployment kept records
+# for however long CHAT_LOG_RETENTION_DAYS happened to say. Reading the setting
+# means changing the setting is what breaks the build, which is the point.
 REQUIRED = [
     (re.compile(r"(?i)\bindependent\b"), "states the project is independent"),
     (re.compile(r"(?i)cloudflare"), "names the actual model host"),
     (re.compile(r"(?i)limited use"), "carries the Chrome Limited Use statement"),
     (re.compile(r"(?i)\bsidePanel\b"), "lists the sidePanel permission"),
-    (re.compile(r"(?i)30 ?(days|يوم)"), "states the retention period"),
+    (
+        re.compile(rf"(?i)\b{settings.chat_log_retention_days} ?(days|يوم|أيام|ايام)\b"),
+        f"states the actual retention period ({settings.chat_log_retention_days} days, "
+        "from CHAT_LOG_RETENTION_DAYS)",
+    ),
 ]
+
+# What each logging mode obliges the student-facing documents to say, and what
+# they must no longer say. `full` stores the student's words; a policy that still
+# describes the other mode is not out of date, it is false.
+LOGGING_CLAIMS = {
+    "full": {
+        "required": [
+            (re.compile(r"(?i)text of your question"), "says the text IS stored"),
+            (re.compile(r"(?i)\bmasked\b|\bmask(ing|ed)\b"), "says identifiers are masked"),
+        ],
+        "forbidden": [
+            (re.compile(r"(?i)the text of your questions and answers is not stored"),
+             "still claims the text is not stored, which is now false"),
+            (re.compile(r"(?i)aggregate operational records only"),
+             "still describes aggregate-only logging"),
+            (re.compile(r"(?i)it is \*{0,2}off\*{0,2},? and turning it on"),
+             "still says full logging is off"),
+        ],
+    },
+    "aggregate": {
+        "required": [
+            (re.compile(r"(?i)not stored|aggregate"), "says the text is NOT stored"),
+        ],
+        "forbidden": [
+            (re.compile(r"(?i)the text of your question(s)? and (of )?the answer is stored"),
+             "claims the text is stored while the service runs aggregate-only"),
+        ],
+    },
+}
 
 
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -83,6 +126,17 @@ def check_document(path: Path) -> int:
     for pattern, why in REQUIRED:
         if not pattern.search(text):
             print(f"  ERROR {rel} does not state: {why}")
+            errors += 1
+    # The disclosure has to match the mode the service actually runs in.
+    claims = LOGGING_CLAIMS.get(settings.chat_log_mode, {})
+    for pattern, why in claims.get("required", []):
+        if not pattern.search(text):
+            print(f"  ERROR {rel} does not state: {why} "
+                  f"(CHAT_LOG_MODE={settings.chat_log_mode})")
+            errors += 1
+    for pattern, why in claims.get("forbidden", []):
+        if pattern.search(text):
+            print(f"  ERROR {rel} {why} (CHAT_LOG_MODE={settings.chat_log_mode})")
             errors += 1
     if not errors:
         print(f"  {rel} OK")

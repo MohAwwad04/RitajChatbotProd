@@ -12,32 +12,34 @@
 // straight from that body with no check at all — a backend that returned
 // `javascript:` or a lookalike host got exactly what it asked for.
 //
-// The path allowlist that protects navigation cannot work here: the curated map
-// in data/links.yaml points at 39 different pages across the public site and
-// there is no finite path set to enumerate. So the policy is host-exact plus a
-// shape check, which is the strongest rule that still admits a real citation.
+// The path allowlist that protects navigation cannot work here: an approved
+// Ritaj record may cite any public page on the portal and there is no finite
+// path set to enumerate. So the policy is host-exact plus a shape check, which
+// is the strongest rule that still admits a real citation.
 //
 // Dependency-free and synchronous, like navigation.js, so a Chrome Web Store
 // reviewer can read the whole rule in one sitting.
 
-// Exact hosts only — compared with ===, never by suffix. Suffix matching is how
+// Exact host only — compared with ===, never by suffix. Suffix matching is how
 // `birzeit.edu.attacker.test` gets in, and it is the single most common way an
 // allowlist like this fails.
 //
-// Each entry is here because data/links.yaml actually cites it:
-//   ritaj.birzeit.edu  the portal itself (13 links)
-//   www.birzeit.edu    the public university site (25 links)
-//   koha.birzeit.edu   the library catalogue (1 link)
-// `birzeit.edu` (bare) is included because the public site is reachable without
-// the www label and a citation may legitimately carry either form.
+// NARROWED 2026-08-25 (QA remediation, Phase 1). This set used to hold four
+// hosts — `www.birzeit.edu`, bare `birzeit.edu` and `koha.birzeit.edu` as well
+// — because the withdrawn `data/links.yaml` cited pages across the public
+// university site. That map is gone: citations are now built from the cited
+// chunk's own metadata, and the source policy admits exactly one host into the
+// corpus (`ritaj.birzeit.edu`, https, exact match). A citation on any other
+// host therefore cannot have come from an approved record, whatever a response
+// body claims, so the client refuses it.
 //
-// Kept in sync with data/links.yaml by scripts/check_extension.py, which fails
-// the build if the map ever cites a host that is not listed here.
+// This is still a SEPARATE policy from navigation.js, and must stay separate:
+// this one answers "may the panel render this citation as a link?" and admits
+// any public page on the Ritaj host; navigation.js answers "may the extension
+// open a tab here?" and admits only the reviewed paths. Same host today, two
+// different questions — links.test.mjs fails first if anyone merges them.
 const OFFICIAL_HOSTS = new Set([
   'ritaj.birzeit.edu',
-  'www.birzeit.edu',
-  'birzeit.edu',
-  'koha.birzeit.edu',
 ])
 
 const ALLOWED_PROTOCOL = 'https:'
@@ -94,9 +96,10 @@ export function sourceLinkProblem(rawUrl) {
   if (!OFFICIAL_HOSTS.has(url.hostname.toLowerCase())) return `host ${url.hostname}`
   if (url.port && url.port !== '443') return `port ${url.port}`
   if (url.username || url.password) return 'embedded credentials'
-  // Every URL in data/links.yaml is a bare page address: 39 of them, none with
-  // a query and none with a fragment. Anything carrying one is not a citation
-  // this product produced, so there is no reason to follow it.
+  // A citation is an approved record's `canonical_url`, which the source policy
+  // requires to be a bare page address. A query or fragment arriving in a
+  // response body is therefore not something this product produced, so there is
+  // no reason to follow it.
   if (url.search) return 'query string'
   if (url.hash) return 'fragment'
 
@@ -141,4 +144,99 @@ export function validateLinks(entries) {
     out.push(link)
   }
   return out
+}
+
+/**
+ * Keep only the sources whose page this panel would be willing to link to.
+ *
+ * A source row is evidence. It is not clickable, which is exactly why it was
+ * easy to overlook: a compromised or impersonated backend could put any host it
+ * liked under an answer and have the panel render it as the page the claim came
+ * from. Nothing would open, and the student would still have been shown a
+ * citation that failed every check a citation is supposed to pass.
+ *
+ * The URL is optional — a development chunk has none — but a URL that is
+ * present must survive the citation policy, or the whole row is dropped.
+ */
+export function validateSources(entries) {
+  if (!Array.isArray(entries)) return []
+  const out = []
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    const url = typeof entry.url === 'string' ? entry.url : ''
+    if (url && sourceLinkProblem(url) !== null) {
+      console.warn('[ritaj] source rejected:', sourceLinkProblem(url))
+      continue
+    }
+    const title = typeof entry.title === 'string' ? entry.title.trim() : ''
+    const source = typeof entry.source === 'string' ? entry.source.trim() : ''
+    if (!title && !source && !url) continue
+    out.push({
+      title: (title || source || url).slice(0, 160),
+      url: url || '',
+      as_of: typeof entry.as_of === 'string' ? entry.as_of.slice(0, 10) : '',
+      stale: entry.stale === true,
+    })
+  }
+  return out
+}
+
+// Backend-hosted images an answer may attach — today, the two team photos on the
+// "who made this?" credit.
+//
+// These get a policy of their own, and a much narrower one than a citation.
+// A citation is a link a student chooses to follow; an <img> src is fetched by
+// the browser the instant it renders, with no click and no warning. A response
+// body that could put an arbitrary host there would get the panel to announce
+// each viewer's IP address to that host on sight — a tracking pixel, served
+// through our own UI. Nothing about "it arrived over TLS from our backend"
+// prevents that if the backend is impersonated or compromised.
+//
+// So the rule is not "a host we like". It is: a ROOT-RELATIVE path under
+// /static/, resolved against our own BASE_URL. An absolute URL is refused
+// outright, however friendly it looks — there is no reason for the server to
+// send one, so one arriving means something is wrong.
+const IMAGE_PATH = /^\/static\/[A-Za-z0-9._\/-]{1,120}\.(?:jpg|jpeg|png|webp|svg)$/i
+
+/** Why `rawPath` may not be rendered as an image, or null if it may be. */
+export function imagePathProblem(rawPath) {
+  if (typeof rawPath !== 'string' || rawPath.length === 0) return 'empty'
+  if (/^[a-z][a-z0-9+.-]*:/i.test(rawPath)) return 'absolute URL, not a backend path'
+  if (rawPath.startsWith('//')) return 'scheme-relative'
+  if (/[\s\\]/.test(rawPath)) return 'contains whitespace or a backslash'
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(rawPath)) {
+    return 'contains control or bidirectional-override characters'
+  }
+  if (/(^|\/)\.\.?(\/|$)/.test(rawPath)) return 'path traversal'
+  if (/%2e/i.test(rawPath)) return 'encoded dot in path'
+  if (!IMAGE_PATH.test(rawPath)) return 'not a /static/ image path'
+  return null
+}
+
+/**
+ * Resolve the credit photos against `baseUrl`, dropping anything that fails.
+ *
+ * Returns absolute URLs because the panel runs on `chrome-extension://<id>`,
+ * where a root-relative `/static/...` would resolve to a file inside the
+ * extension that does not exist — which is why these photos silently never
+ * appeared in the side panel even though the server always sent them.
+ */
+export function validateImages(entries, baseUrl) {
+  if (!Array.isArray(entries)) return []
+  const out = []
+  const seen = new Set()
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    const problem = imagePathProblem(entry.url)
+    if (problem !== null) {
+      console.warn('[ritaj] image rejected:', problem)
+      continue
+    }
+    if (seen.has(entry.url)) continue
+    seen.add(entry.url)
+    const caption = typeof entry.caption === 'string' ? entry.caption.trim().slice(0, 120) : ''
+    out.push({ url: `${baseUrl}${entry.url}`, caption })
+  }
+  return out.slice(0, 4)
 }

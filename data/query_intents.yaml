@@ -1,0 +1,210 @@
+# Retrieval-only query intents and aliases.
+#
+# THIS FILE NEVER REACHES AN ANSWER. Nothing here is indexed, cited, or shown to
+# a student. It exists to make two ways of asking the same question retrieve the
+# same evidence — the failure the two QA rounds are mostly made of:
+#
+#   «كيف اسجل بالجامعة؟»               answered in full          (r2-08 ✅)
+#   «كيف اسجل ببيرزيت؟»                abstained                 (r2-07 ❌)
+#   "How do I apply to Birzeit?"       answered in full          (r2-09 ✅)
+#   "How do I register at Birzeit?"    abstained                 (r2-01 ❌)
+#
+# Four phrasings of one question, two outcomes, decided by vocabulary. The fix
+# is not to loosen the abstention floor — that would trade refusals for wrong
+# answers. It is to search with the student's words AND with a reviewed
+# canonical phrasing of the intent, and fuse the two rankings.
+#
+# ## The rule that keeps this honest
+#
+# An intent may only decide WHAT IS SEARCHED FOR. It may not decide what is
+# said. If the canonical query retrieves nothing above the relevance floor, the
+# assistant still abstains — the intent layer cannot manufacture an answer, and
+# `disambiguate` cannot pick a fact.
+#
+# ## Fields
+#
+#   id                  stable identifier, also used by the QA case set
+#   canonical_ar/_en    the reviewed phrasing searched ALONGSIDE the student's
+#                       words. Written as a student would ask it, because it is
+#                       matched against page text, not against a query language.
+#   patterns_ar/_en     regex fragments, matched over arabic.normalize_light().
+#                       WRITE THEM IN NORMALIZED FORM: ة→ه, أ/إ/آ→ا, ى→ي, ئ→ي,
+#                       ؤ→و, no tashkeel. «وثائق» never matches, because the
+#                       text it is matched against has already become «وثايق» —
+#                       and a pattern that silently never fires is worse than
+#                       one that errors. scripts/check_query_intents.py fails
+#                       the build on an unnormalized pattern.
+#   excludes_ar/_en     patterns that mean this is a DIFFERENT intent. Checked
+#                       first: "register" is admission at the university level
+#                       and course registration at the semester level, and the
+#                       word alone cannot tell them apart
+#   notes               why the intent exists and which QA cases ride on it
+
+intents:
+  - id: admission-apply
+    canonical_ar: كيف اقدم للقبول والالتحاق بجامعة بيرزيت وما هي خطوات التقديم والوثايق المطلوبة
+    canonical_en: how to apply for admission to Birzeit University, application steps and required documents
+    # «سجل/تسجيل» is the collision. A student registering AT the university is
+    # applying; a student registering FOR courses is doing something else
+    # entirely, on a different page, with a different answer.
+    patterns_ar:
+      - "(كيف|كيفيه|طريقه|بدي|ابغي|اريد)\\s*.{0,12}(اسجل|التسجيل|اقدم|التقديم|الالتحاق|انتسب)"
+      - "(اسجل|التسجيل|اقدم|التقديم|الالتحاق)\\s*.{0,8}(بالجامعه|ببيرزيت|بجامعه|في\\s*بيرزيت|في\\s*الجامعه)"
+      # Arabic clitics attach to the word, so «الوثايق» and «للالتحاق» carry
+      # their prefixes inline. Matching the bare stem as a SUBSTRING (no word
+      # boundary) is what lets one pattern cover ال / لل / بال / والـ without
+      # enumerating them — and «التحاق» is listed separately because «للالتحاق»
+      # contains it while «الالتحاق» is not a substring of it.
+      - "(شروط|متطلبات|وثايق|اوراق)\\s*.{0,18}(القبول|الالتحاق|التحاق|التقديم)"
+      - "(معدل|علامه)\\s*.{0,10}(القبول|التوجيهي)"
+    patterns_en:
+      - "\\b(how|where)\\b.{0,25}\\b(register|registering|apply|applying|enrol|enroll|admission|admit)\\b"
+      - "\\b(register|apply|enrol|enroll)\\b.{0,20}\\b(at|to|for)\\b.{0,20}\\b(birzeit|the university|university)\\b"
+      - "\\b(admission|application)\\b.{0,20}\\b(requirements?|documents?|process|steps?|deadline)\\b"
+    # Semester course registration. Different page, different answer, and the
+    # navigation registry already distinguishes them.
+    excludes_ar:
+      - "(مساق|مساقات|مواد|ماده|شعبه|شعب|الفصل|فصل|كورس|كورسات)"
+      - "(انزل|احذف|اسحب)\\s*.{0,8}(مساق|مواد)"
+    excludes_en:
+      - "\\b(courses?|subjects?|sections?|semester|credits?|class(es)?|schedule)\\b"
+      - "\\b(add|drop|withdraw)\\b.{0,12}\\b(course|class)\\b"
+    notes: >-
+      QA cases r1-03, r2-01, r2-07, r2-08, r2-09, r2-10 — the whole
+      admission-apply equivalence group, which the live system split four ways
+      on wording alone.
+
+  - id: course-registration
+    canonical_ar: تسجيل المساقات والشعب في بوابة ريتاج لهذا الفصل وكيفيه اضافه او حذف مساق
+    canonical_en: registering for courses and sections on the Ritaj portal this semester, adding or dropping a course
+    patterns_ar:
+      - "(اسجل|تسجيل|انزل|اضيف|احذف|اسحب)\\s*.{0,12}(مساق|مساقات|مواد|ماده|شعبه|كورس)"
+      - "(تسجيل|جدول)\\s*.{0,10}(المساقات|المواد|الفصل)"
+    patterns_en:
+      - "\\b(register|registering|add|drop|withdraw|enrol|enroll)\\b.{0,20}\\b(courses?|subjects?|sections?|class(es)?)\\b"
+      - "\\bcourse registration\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: >-
+      The other side of the collision. Exists so that admission and course
+      registration cannot cross-route: each must be reachable, and neither may
+      answer the other's question.
+
+  - id: password-recovery
+    canonical_ar: نسيت كلمه المرور لحساب ريتاج كيف استعيد كلمه السر او اعيد تعيينها
+    canonical_en: forgot my Ritaj password, how to recover or reset the account password
+    patterns_ar:
+      - "(نسيت|ضاعت|فقدت)\\s*.{0,12}(كلمه\\s*المرور|كلمه\\s*السر|الباسورد|الرقم\\s*السري)"
+      - "(استعاده|استرجاع|تغيير|اعاده\\s*تعيين)\\s*.{0,12}(كلمه\\s*المرور|كلمه\\s*السر|الباسورد)"
+      - "(ما\\s*بقدر|لا\\s*استطيع)\\s*.{0,12}(ادخل|الدخول)\\s*.{0,12}(ريتاج|حسابي)"
+    patterns_en:
+      - "\\b(forgot|lost|reset|recover|change)\\b.{0,20}\\bpassword\\b"
+      - "\\b(can'?t|cannot|unable to)\\b.{0,20}\\b(log ?in|sign ?in|access)\\b.{0,20}\\b(ritaj|my account)\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: QA case r1-07, which abstained generically and offered no destination.
+
+  - id: new-student-exams
+    canonical_ar: امتحانات المستوى للطلبه الجدد في جامعه بيرزيت امتحان اللغه الانجليزيه وامتحان اللغه العربيه
+    canonical_en: placement tests for new students at Birzeit University, English and Arabic level exams
+    patterns_ar:
+      - "(امتحان|امتحانات|فحص)\\s*.{0,20}(للطلبه\\s*الجدد|الطلبه\\s*الجدد|للجدد|الجدد|الجداد|للجداد|المستوي|مستوي)"
+      - "(امتحان|فحص)\\s*.{0,10}(اللغه|انجليزي|عربي)"
+    patterns_en:
+      - "\\b(placement|level|entrance)\\b.{0,15}\\b(test|exam|examination)s?\\b"
+      - "\\b(exams?|tests?)\\b.{0,20}\\bnew students?\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: >-
+      QA cases r2-03 and r2-06. r2-06 is the same question with «الجداد» for
+      «الجدد» and no question particle; it was answered once and abstained on
+      once, from identical input.
+
+  - id: university-location
+    canonical_ar: اين تقع جامعه بيرزيت وموقع الحرم الجامعي وعنوان الجامعه
+    canonical_en: where Birzeit University is located, campus location and address
+    patterns_ar:
+      - "(اين|وين|فين)\\s*.{0,12}(تقع|موقع|مكان)\\s*.{0,12}(الجامعه|بيرزيت)"
+      - "(موقع|عنوان)\\s*.{0,8}(الجامعه|بيرزيت|الحرم)"
+    patterns_en:
+      - "\\bwhere\\b.{0,20}\\b(is|are)\\b.{0,20}\\b(birzeit|the university|campus)\\b"
+      - "\\b(location|address)\\b.{0,20}\\b(birzeit|university|campus)\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: QA case r1-09 — the one abstention the reviewer graded outright wrong.
+
+# Reviewed rewrites applied to the QUERY ONLY, before sparse (keyword) retrieval.
+#
+# ## What belongs here, and what does not
+#
+# Two kinds of entry, and the difference matters when reading a result:
+#
+#   dialect  — Palestinian/Levantine spoken forms of Modern Standard Arabic
+#              words. These generalise: «وين» is «أين» for every speaker who
+#              types it, in any question.
+#   observed — a specific misspelling seen in real student input. These do NOT
+#              generalise. «الجداد» being handled says nothing about whether the
+#              next misspelling will be, and this list must never be read as
+#              evidence that misspelled Arabic works in general.
+#
+# Every `observed` entry names the input it came from. That is deliberately
+# uncomfortable to write: an alias added because one test case needed it is a
+# fit to that case, and labelling it as such is the only thing that stops the
+# list being mistaken for a capability.
+#
+# The honest way to measure misspelling robustness is a held-out set of real
+# student questions nobody tuned against. That set does not exist yet — the two
+# QA rounds are all the real input there is, and it is already spent.
+aliases:
+  - from: "وين"
+    to: "اين"
+    kind: dialect
+    note: Levantine «wein» for «أين» (where).
+  - from: "فين"
+    to: "اين"
+    kind: dialect
+    note: Egyptian/Levantine «fein» for «أين».
+  - from: "شو"
+    to: "ما"
+    kind: dialect
+    note: Levantine «shu» for «ما/ماذا» (what).
+  - from: "كيفيه"
+    to: "كيف"
+    kind: dialect
+    note: «كيفية» normalizes to «كيفيه»; both mean "how".
+  - from: "بدي"
+    to: "اريد"
+    kind: dialect
+    note: Levantine «biddi» for «أريد» (I want).
+  - from: "بدنا"
+    to: "نريد"
+    kind: dialect
+    note: Levantine «bidna» for «نريد» (we want).
+  - from: "ليش"
+    to: "لماذا"
+    kind: dialect
+    note: Levantine «leish» for «لماذا» (why).
+  - from: "قديش"
+    to: "كم"
+    kind: dialect
+    note: Levantine «qaddeish» for «كم» (how much / how many).
+  - from: "الجداد"
+    to: "الجدد"
+    kind: observed
+    seen_in: "r2-06 — «في امتحانات للجداد في الجامعة؟»"
+    note: >-
+      An extra alef in «الجدد» (new students). Observed once, in one student's
+      question. Not a derived rule and not evidence about other misspellings.
+  - from: "للجداد"
+    to: "للجدد"
+    kind: observed
+    seen_in: "r2-06 — «في امتحانات للجداد في الجامعة؟»"
+    note: The same misspelling carrying the «لـ» preposition.
+  - from: "الايتي"
+    to: "تكنولوجيا المعلومات"
+    kind: observed
+    seen_in: "r1-12 — «أين تقع كلية الآيتي (تكنولوجيا المعلومات)؟»"
+    note: >-
+      Transliterated "IT" as «الآيتي». Ritaj pages use «تكنولوجيا المعلومات»,
+      which shares no characters with it, so sparse retrieval cannot bridge the
+      two without this.

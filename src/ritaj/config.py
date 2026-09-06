@@ -140,6 +140,15 @@ class Settings:
     # set STARTUP_INIT=0 so importing the app doesn't load a 2 GB embedder.
     startup_init: bool = _flag("STARTUP_INIT", True)
 
+    # Whether a corpus artifact marked `verified: false` may answer questions.
+    # On by default, and refused outright in production (see
+    # check_production_config): the unverified corpus published on 2026-08-20
+    # produced confident, cited-looking answers about faculty counts and tuition
+    # from off-domain and partly placeholder documents. Turning this off is a
+    # development convenience for exercising the pipeline, never a deployment
+    # option.
+    require_verified_corpus: bool = _flag("REQUIRE_VERIFIED_CORPUS", True)
+
     # ---- Public-service controls (Phase 4) ----------------------------------
     # Explicit CORS allowlist. The published extension origin
     # (chrome-extension://<id>) and the deployed web origin belong here; "*" is
@@ -200,11 +209,31 @@ class Settings:
     neurons_per_m_output: int = int(os.getenv("NEURONS_PER_M_OUTPUT", "27273"))
 
     # ---- Telemetry + retention (Phase 4/8) ----------------------------------
-    # "aggregate" (default): counts, verdicts, latencies — no question/answer
-    # text. "full": raw conversations, permitted only with an explicit opt-in
-    # and a stated retention period.
-    chat_log_mode: str = os.getenv("CHAT_LOG_MODE", "aggregate").strip().lower()
-    chat_log_retention_days: int = int(os.getenv("CHAT_LOG_RETENTION_DAYS", "30"))
+    # "aggregate": counts, verdicts, latencies — no question/answer text.
+    # "full": redacted question and answer text as well.
+    #
+    # Set to `full` with a 7-day retention on 2026-08-25, by the operator, so the
+    # /admin log shows what students actually asked. The pilot needs it: the two
+    # QA rounds are the only real student input this project has, and they were
+    # collected by hand.
+    #
+    # What that decision carries with it, and what is enforced in code:
+    #
+    #   * the served privacy policy and the store copy must SAY so. They are the
+    #     student-facing disclosure, and `scripts/check_privacy.py` reads this
+    #     setting and fails the build if either document still describes the
+    #     other mode or a different retention period;
+    #   * `redact.text()` masks student ids, emails and phone numbers before
+    #     anything is written — masking, not a promise to be careful;
+    #   * retention is short and enforced on read AND on append, so an expired
+    #     entry stops being visible and then stops existing;
+    #   * `/admin/log` is behind `require_admin`, and production refuses to start
+    #     without ADMIN_USERS configured.
+    #
+    # Anyone turning this back to `aggregate` must update both documents in the
+    # same change; the gate fails in that direction too.
+    chat_log_mode: str = os.getenv("CHAT_LOG_MODE", "full").strip().lower()
+    chat_log_retention_days: int = int(os.getenv("CHAT_LOG_RETENTION_DAYS", "7"))
 
 
 settings = Settings()
@@ -253,6 +282,11 @@ def check_production_config() -> list[str]:
         problems.append("CORS_ORIGINS contains '*' — not permitted in production")
     if not settings.llm_api_key or settings.llm_api_key == "ollama":
         problems.append("LLM_API_KEY is unset or still the Ollama placeholder")
+    if not settings.require_verified_corpus:
+        problems.append(
+            "REQUIRE_VERIFIED_CORPUS is off — a production deployment may not "
+            "answer from a corpus that failed the Ritaj-only source policy"
+        )
     if settings.chat_log_mode not in {"aggregate", "full"}:
         problems.append(f"CHAT_LOG_MODE must be 'aggregate' or 'full', got {settings.chat_log_mode!r}")
     problems.extend(qdrant_problems())
