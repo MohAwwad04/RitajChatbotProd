@@ -5,6 +5,17 @@
   "_store_item_id": "Fill both in from the Chrome Web Store developer console the first time this is submitted (the item id is the 32-character string in the dashboard URL). Until then 'submitted' below cannot be verified from inside the repo, and the checks do not pretend otherwise.",
   "releases": [
     {
+      "version": "1.3.0",
+      "built_from": "046e9fb",
+      "built_at": "2026-09-06T18:45:24Z",
+      "package_sha256": "28a75d4c7efb3a41a883495cb92f5596a71a752288e81ad67072666a80bcff82",
+      "payload_sha256": "d75a187c787225aa6fd49c83a2fcce3e18f4ee7b319ca2f03ca5cfab23a1ddbf",
+      "file_count": 15,
+      "store_status": "built",
+      "published_at": null,
+      "note": "First complete package: 15 files, including actions.js, actions.generated.js, links.js and transport.js, which the 1.2.0 archive omitted. 25/26 Chromium E2E checks pass against this artifact; the miss is a blocked network in the test container."
+    },
+    {
       "version": "1.2.0",
       "built_from": "a345d68",
       "built_from_note": "Determined by comparing the archive's 11 members against every commit that touched chrome-extension/: a345d68 and its parent 1853dcf have identical extension trees and both match byte for byte. Every later commit differs.",
