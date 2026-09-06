@@ -11,10 +11,33 @@ timestamps fixed, permissions normalised. That is what makes the checksum in
 `release/manifest.json` mean anything — two people building the same tag can
 compare hashes instead of trusting each other.
 
+## Why the file list is computed and not written down
+
+It used to be written down: an allowlist of seven filenames, chosen so that a
+test file or a store draft added later would be excluded by default rather than
+shipped because nobody updated an ignore pattern. That reasoning is still right,
+and the list still failed — in the other direction.
+
+`actions.js`, `actions.generated.js`, `links.js` and `transport.js` were added
+to the extension after the list was written. `sidepanel.js` imports all four.
+The packager never noticed, because an allowlist can only check that the files
+it names exist; it has no way to know about a file it does not name. Every build
+after that point produced a valid, reproducible, correctly checksummed archive
+containing a side panel that fails on its first `import` — which is not visible
+in the zip, in the hash, or in any check that read the source directory instead
+of the artifact.
+
+So `extension_bundle.resolve()` computes the set from the manifest's entry
+points by following every static reference, and `DECLARED` below is kept as the
+review gate the original list was there to be: the two must agree exactly.
+Adding a module is still a deliberate, reviewed line in this file — but leaving
+one out is now a build failure instead of a broken release.
+
 Usage:
     python scripts/package_extension.py             # refuses a dirty tree
     python scripts/package_extension.py --allow-dirty   # local testing only
     python scripts/package_extension.py --verify    # rebuild and compare hashes
+    python scripts/package_extension.py --list      # print the resolved file set
 """
 
 from __future__ import annotations
@@ -27,23 +50,36 @@ import sys
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from extension_bundle import BundleError, resolve  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 EXT = ROOT / "chrome-extension"
 OUTPUT = ROOT / "ritaj-assistant-extension.zip"
 
-# Everything the extension needs at runtime, and nothing else. An allowlist,
-# not an ignore list: a new test file or a store draft added later is excluded
-# by default rather than shipping because nobody updated an exclusion pattern.
-INCLUDE_FILES = [
-    "manifest.json",
+# The reviewed contents of the package, as relative paths. This is checked
+# against what the manifest actually reaches (see the module docstring); it is
+# not the source of truth for what gets packaged, it is the record that someone
+# looked at the change. Sorted, because the comparison is on sets and a stable
+# order makes the diff readable.
+DECLARED = [
+    "actions.generated.js",
+    "actions.js",
     "config.js",
+    "icons/icon128.png",
+    "icons/icon16.png",
+    "icons/icon32.png",
+    "icons/icon48.png",
+    "links.js",
+    "manifest.json",
     "navigation.js",
     "service-worker.js",
-    "sidepanel.html",
     "sidepanel.css",
+    "sidepanel.html",
     "sidepanel.js",
+    "transport.js",
 ]
-INCLUDE_GLOBS = ["icons/*.png"]
 
 # A fixed timestamp so the archive is reproducible. 1980-01-01 is the earliest
 # value the zip format can represent.
@@ -58,29 +94,45 @@ def tree_is_dirty() -> str:
         return ""
 
 
-def collect() -> list[Path]:
-    files: list[Path] = []
-    for name in INCLUDE_FILES:
-        path = EXT / name
-        if not path.is_file():
-            sys.exit(f"missing required extension file: {name}")
-        files.append(path)
-    for pattern in INCLUDE_GLOBS:
-        matched = sorted(EXT.glob(pattern))
-        if not matched:
-            sys.exit(f"no files matched required pattern: {pattern}")
-        files.extend(matched)
-    return sorted(files, key=lambda p: p.relative_to(EXT).as_posix())
+def collect() -> list[str]:
+    """The package contents: computed from the manifest, checked against DECLARED.
+
+    Both directions of disagreement are failures, and they are different bugs:
+
+      * **reached but not declared** — a module was added and imported, and
+        would ship without anyone having reviewed it as part of the package.
+        (Under the old hand-written list this direction silently *dropped* the
+        file instead, which is the failure this whole mechanism exists for.)
+      * **declared but not reached** — a file is being shipped that nothing
+        loads. Usually a leftover from a refactor; occasionally a module whose
+        import was deleted by accident, which is worth seeing.
+    """
+    reached = set(resolve(EXT))
+    declared = set(DECLARED)
+
+    problems = []
+    for name in sorted(reached - declared):
+        problems.append(
+            f"  {name} is loaded by the extension but is not in DECLARED — add it "
+            "to scripts/package_extension.py")
+    for name in sorted(declared - reached):
+        problems.append(
+            f"  {name} is in DECLARED but nothing in the extension loads it — "
+            "remove it, or restore the import that was dropped")
+    if problems:
+        sys.exit("Package contents disagree with the manifest:\n" + "\n".join(problems))
+
+    return sorted(reached)
 
 
 def build(destination: Path) -> str:
-    files = collect()
+    names = collect()
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in files:
-            info = zipfile.ZipInfo(path.relative_to(EXT).as_posix(), date_time=FIXED_TIMESTAMP)
+        for name in names:
+            info = zipfile.ZipInfo(name, date_time=FIXED_TIMESTAMP)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16  # normalise permissions
-            archive.writestr(info, path.read_bytes())
+            archive.writestr(info, (EXT / name).read_bytes())
     return hashlib.sha256(destination.read_bytes()).hexdigest()
 
 
@@ -90,8 +142,19 @@ def main() -> None:
                     help="package an uncommitted tree (local testing only)")
     ap.add_argument("--verify", action="store_true",
                     help="build twice and confirm the archives are identical")
+    ap.add_argument("--list", action="store_true",
+                    help="print the resolved package contents and exit")
     ap.add_argument("-o", "--output", type=Path, default=OUTPUT)
     args = ap.parse_args()
+
+    try:
+        names = collect()
+    except BundleError as exc:
+        sys.exit(f"Cannot resolve the extension's file set: {exc}")
+
+    if args.list:
+        print("\n".join(names))
+        return
 
     dirty = tree_is_dirty()
     if dirty and not args.allow_dirty:
@@ -116,7 +179,7 @@ def main() -> None:
         print("reproducible: two builds produced identical archives")
 
     size_kb = args.output.stat().st_size / 1024
-    print(f"Built {args.output.name}  v{version}  {size_kb:.1f} KB")
+    print(f"Built {args.output.name}  v{version}  {size_kb:.1f} KB  {len(names)} files")
     print(f"sha256  {digest}")
     print("\nRecord this checksum in release/manifest.json:")
     print("  python scripts/release_manifest.py -o release/manifest.json")

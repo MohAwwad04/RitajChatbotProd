@@ -1,6 +1,15 @@
 # ---- Secrets / local config ----
 .env
 .env.local
+# Every variant, not just the two exact names above. `.env.local.bak-20260822`
+# was sitting untracked and NOT ignored on 2026-09-06 — it holds a live
+# HF_TOKEN, LLM_API_KEY and QDRANT_API_KEY, and one `git add -A` would have
+# published all three. A rule that lists exact filenames only protects the
+# files someone remembered to list.
+.env.*
+!.env.example
+*.env
+.env*.bak*
 # Plaintext operator credentials. Never commit: /admin accounts are configured
 # from bcrypt hashes in ADMIN_USERS (see scripts/set_admins.py), so the cleartext
 # list has no reason to exist in the repo.
@@ -77,7 +86,19 @@ ritaj-assistant-extension.zip
 # Generated per-release: the manifest and SBOM are written into the deployed
 # tree by scripts/deploy_space.py, and regenerated from the tag on demand.
 # Committing them would mean a stale copy is what a reviewer reads.
-release/
+#
+# `release/*` and not `release/`: git will not re-include a file from inside an
+# excluded DIRECTORY, so the negation below is silently ignored under the
+# directory form. The contents are excluded; the directory is not.
+release/*
+
+# ...except the extension release ledger, which is the OPPOSITE kind of file.
+# It is not derived from the tree and cannot be regenerated from it: it records
+# which build was submitted to the Chrome Web Store and when the review landed,
+# which exists nowhere else in this repository. That question — "what is in the
+# store?" — had no answer at all on 2026-09-06, and an ignored ledger would be
+# how it stops having one again. See chrome-extension/CHANGELOG.md.
+!release/extension-releases.json
 
 # Built corpus artifacts. data/corpus/CURRENT and the artifact directories are
 # build outputs; the manifest that produces them (data/sources.yaml) is tracked.
@@ -87,3 +108,8 @@ data/corpus/
 # Untracked is not enough: one `git add -A` turns an untracked secret into a
 # committed one, and ritaj_rag_admins.rtf is why this project knows that.
 OPERATOR-PASSWORD.txt
+
+# Scratch that could not be deleted from inside the sandbox (deletes in a
+# connected folder need an interactive grant). Emptied to 0 bytes; ignored so it
+# can never reach a commit. Safe to remove by hand.
+_to_delete/

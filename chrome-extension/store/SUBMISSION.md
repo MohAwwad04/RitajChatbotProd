@@ -52,7 +52,7 @@ Ask about course registration, the academic calendar, deadlines, or how to find 
 ✓ SOURCED — every answer shows which Ritaj page it came from and when that page was captured. If a source may be out of date, the answer says so.
 ✓ CHECKED — answers are verified against their sources before you see them. When no approved source covers your question, the assistant says it doesn't know instead of guessing.
 ✓ NAVIGABLE — some answers offer a button such as "Open course registration", which opens a reviewed ritaj.birzeit.edu page in a tab. Only after you press it.
-✓ ALONGSIDE YOUR WORK — the chat lives in Chrome's side panel and stays open while you use Ritaj.
+✓ ALONGSIDE YOUR WORK — the chat lives in Chrome's side panel and stays open while you use Ritaj. It opens in the tab you asked for it in, not beside every tab you have.
 
 What it cannot do: it cannot see your account, grades, schedule or balance, and it cannot register, drop, pay or submit anything for you. It never reads the page you are on.
 
@@ -173,16 +173,44 @@ because nobody updated a pattern.
 Verify the package before submitting — the artifact, not the source directory:
 
 ```bash
+python scripts/check_extension.py                 # incl. package completeness
 python scripts/secret_inventory.py --scan-only    # scans the built ZIP too
 unzip -q ritaj-assistant-extension.zip -d /tmp/pkg
 node scripts/e2e_extension.mjs /tmp/pkg           # 16 checks in real Chromium
 ```
 
+Run the E2E against the **unzipped package**, not `chrome-extension/`. Those are
+not the same directory, and the difference is exactly what shipped broken on
+2026-08-20: the source tree loaded fine, the archive was missing four modules
+`sidepanel.js` imports, and every check that read the source directory passed.
+
 ## 8. Updating later
 
-1. Bump `"version"` in `manifest.json`.
-2. Tag, rebuild the zip from the tag, re-run the checks in §6.
-3. Dev console → the item → Package → upload → submit.
+1. Bump `"version"` in `manifest.json` and add a `## <version>` section to
+   `chrome-extension/CHANGELOG.md`. **Both, every time.** `check_extension.py`
+   fails without the section, and fails again if that version is already in the
+   release ledger with different contents — which is what went wrong with
+   `1.2.0`, a version string that ended up covering five different builds.
+2. Commit and tag, then rebuild and record:
+
+   ```bash
+   python scripts/package_extension.py --verify
+   python scripts/record_extension_release.py            # status: built
+   python scripts/release_manifest.py -o release/manifest.json
+   ```
+3. Verify the **artifact**, not the source directory (§6), then: dev console →
+   the item → Package → upload → submit.
+4. When the review lands, close the loop so the ledger says what is actually
+   live:
+
+   ```bash
+   python scripts/record_extension_release.py --status submitted
+   python scripts/record_extension_release.py --published 2026-09-10
+   ```
+
+   The first time you submit, record the item id too — it is the only thing that
+   ties this repo to the store listing:
+   `python scripts/record_extension_release.py --store-item-id <id>`
 
 If the backend URL changes: update `config.js`, `host_permissions` in
 `manifest.json`, the justification above, **and** both privacy documents.

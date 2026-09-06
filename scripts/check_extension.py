@@ -16,6 +16,15 @@ behaviour contradicts its listing:
      to be verified, or it silently rots.
   3. **Leftover popup wiring.** A `default_popup` alongside a side panel means
      the icon still opens a popup and the panel is dead code.
+  4. **An incomplete package.** The packaging allowlist named seven files while
+     `sidepanel.js` imported eleven, so every archive built between 2026-08-20
+     and 2026-09-06 installed a side panel that died on its first `import`. A
+     zip cannot be checked for a file nobody knew to look for, so the file set
+     is computed from the manifest and compared against the reviewed list.
+  5. **An unrecorded or reused version.** `1.2.0` covered five different
+     extension trees, so "which build is in the store?" had no answer. Every
+     manifest version must have a CHANGELOG section, and a version already in
+     the release ledger may not be re-used for different contents.
 
 Usage: python scripts/check_extension.py
 """
@@ -31,6 +40,14 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 EXT = ROOT / "chrome-extension"
+CHANGELOG = EXT / "CHANGELOG.md"
+LEDGER = ROOT / "release" / "extension-releases.json"
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from extension_bundle import BundleError, payload_digest, resolve  # noqa: E402
+from package_extension import DECLARED  # noqa: E402
+from ritaj import source_policy  # noqa: E402
 
 # Permissions that would contradict the privacy disclosure, and why.
 PROHIBITED = {
@@ -207,17 +224,28 @@ def check_bundled_actions_current() -> int:
 
 
 def check_source_link_hosts() -> int:
-    """Every host data/links.yaml cites must be in the extension's link policy.
+    """The extension's citation policy must admit exactly the corpus host.
 
-    chrome-extension/links.js validates citations against an exact host set. If
-    the curated map gains a host the extension does not know, the panel silently
-    drops that citation — the answer keeps its claim and loses its evidence,
-    which is the worst of the available failures.
+    `chrome-extension/links.js` validates citations against an exact host set,
+    and a citation can only ever arrive from an approved record — which the
+    source policy admits from exactly one host, `ritaj.birzeit.edu`. So the two
+    sets must be equal, and both directions of inequality are real failures:
+
+      * **wider** than the source policy: a response body claiming a citation on
+        some other Birzeit host would be rendered as a clickable link, even
+        though no approved record could have produced it. This is what the set
+        looked like until 2026-08-25 — four hosts, sized for the withdrawn
+        `data/links.yaml` map rather than for the corpus.
+      * **narrower**: a legitimate citation is silently dropped, so the answer
+        keeps its claim and loses its evidence.
+
+    Deliberately checked against `source_policy.ALLOWED_HOST` rather than
+    against `navigation.js`. Those two client policies answer different
+    questions and must not be merged — see the header of links.js.
     """
-    links_yaml = ROOT / "data" / "links.yaml"
     policy = EXT / "links.js"
-    if not links_yaml.exists() or not policy.exists():
-        print("  ERROR data/links.yaml or chrome-extension/links.js is missing")
+    if not policy.exists():
+        print("  ERROR chrome-extension/links.js is missing")
         return 1
 
     block = re.search(r"OFFICIAL_HOSTS\s*=\s*new Set\(\[(.*?)\]\)", policy.read_text(
@@ -226,26 +254,116 @@ def check_source_link_hosts() -> int:
         print("  ERROR could not find OFFICIAL_HOSTS in links.js")
         return 1
     allowed = set(re.findall(r"'([^']+)'", block.group(1)))
+    expected = {source_policy.ALLOWED_HOST}
 
-    cited = set()
-    for url in re.findall(r'url:\s*"([^"]+)"', links_yaml.read_text(encoding="utf-8")):
-        host = (urlparse(url).hostname or "").lower()
-        if host:
-            cited.add(host)
+    errors = 0
+    for host in sorted(allowed - expected):
+        print(f"  ERROR links.js admits citations on {host!r}, which the source "
+              "policy never lets into the corpus")
+        errors += 1
+    for host in sorted(expected - allowed):
+        print(f"  ERROR links.js rejects {host!r}, the one host approved records "
+              "are cited from — citations would be dropped")
+        errors += 1
+    if not errors:
+        print(f"  link hosts OK — citations admitted on exactly "
+              f"{sorted(expected)}, matching the source policy")
+    return errors
 
-    missing = sorted(cited - allowed)
-    for host in missing:
-        print(f"  ERROR data/links.yaml cites {host!r}, which links.js will reject")
-    if missing:
-        return len(missing)
 
-    unused = sorted(allowed - cited)
-    for host in unused:
-        # Not an error: a host may be allowed ahead of the map gaining an entry.
-        # Worth printing so an over-broad allowlist is visible in the log.
-        print(f"  note  links.js allows {host!r}, which the map does not currently cite")
-    print(f"  link hosts OK — {len(cited)} cited host(s), all permitted")
-    return 0
+def check_package_completeness() -> int:
+    """Everything the extension loads must be in the package, and vice versa.
+
+    The failure this exists for is invisible in the artifact: an allowlist can
+    verify that the files it names are present, and has no way to notice a file
+    it does not name. `actions.js`, `actions.generated.js`, `links.js` and
+    `transport.js` were imported by `sidepanel.js` and absent from every archive
+    built for two and a half weeks. The zip was well-formed, reproducible and
+    correctly checksummed the whole time.
+
+    So the set is derived from the manifest's entry points by following imports
+    (`extension_bundle.resolve`), and `package_extension.DECLARED` is kept as
+    the record that a human reviewed the contents. Both directions of
+    disagreement fail: a reached-but-undeclared file would ship unreviewed, and
+    a declared-but-unreached file is either dead weight or a deleted import.
+    """
+    try:
+        reached = set(resolve(EXT))
+    except BundleError as exc:
+        print(f"  ERROR {exc}")
+        return 1
+
+    declared = set(DECLARED)
+    errors = 0
+    for name in sorted(reached - declared):
+        print(f"  ERROR {name} is loaded by the extension but missing from "
+              "package_extension.DECLARED — it would not be in the store package")
+        errors += 1
+    for name in sorted(declared - reached):
+        print(f"  ERROR {name} is packaged but nothing in the extension loads it")
+        errors += 1
+
+    # Test files must never reach the package. They import node:test, which does
+    # not exist in a browser, and they are not what the store reviewed.
+    for name in sorted(reached):
+        if name.endswith((".test.mjs", ".test.js", ".spec.js")):
+            print(f"  ERROR {name} is a test file and is reachable from the manifest")
+            errors += 1
+
+    if not errors:
+        print(f"  package OK — {len(reached)} runtime file(s), every import resolved")
+    return errors
+
+
+def check_release_record() -> int:
+    """This version must be described, and must not already mean something else.
+
+    Two separate guarantees, and the second is the one that was actually
+    breached: `1.2.0` was set once and left alone through five further commits
+    to packaged files, so the version string identifies no particular build.
+    Comparing the working tree's payload fingerprint against the ledger turns
+    that into a build failure at the moment the divergence appears.
+    """
+    version = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))["version"]
+    errors = 0
+
+    if not CHANGELOG.exists():
+        print(f"  ERROR {CHANGELOG.relative_to(ROOT)} is missing")
+        return 1
+    changelog = CHANGELOG.read_text(encoding="utf-8")
+    if not re.search(rf"^##\s+{re.escape(version)}\b", changelog, re.M):
+        print(f"  ERROR chrome-extension/CHANGELOG.md has no '## {version}' section — "
+              "a version nobody described is a version nobody can identify later")
+        errors += 1
+
+    if not LEDGER.exists():
+        print(f"  ERROR {LEDGER.relative_to(ROOT)} is missing — there would be no "
+              "record of which build reached the store")
+        return errors + 1
+
+    try:
+        releases = json.loads(LEDGER.read_text(encoding="utf-8")).get("releases", [])
+    except ValueError as exc:
+        print(f"  ERROR {LEDGER.relative_to(ROOT)} is not valid JSON: {exc}")
+        return errors + 1
+
+    recorded = next((r for r in releases if r.get("version") == version), None)
+    if recorded:
+        current = payload_digest(EXT)
+        if recorded.get("payload_sha256") != current:
+            print(f"  ERROR v{version} is already recorded in the release ledger with "
+                  f"payload {str(recorded.get('payload_sha256'))[:12]}…, but the tree "
+                  f"is now {current[:12]}…")
+            print("        Two different extensions cannot share one version string — "
+                  "that is how 1.2.0 stopped meaning anything. Bump the version and "
+                  "add a CHANGELOG section.")
+            errors += 1
+        else:
+            print(f"  release record OK — v{version} matches the ledger "
+                  f"({recorded.get('store_status', 'unknown')})")
+    else:
+        print(f"  release record OK — v{version} is described and not yet released")
+    return errors
 
 
 def main() -> None:
@@ -261,11 +379,15 @@ def main() -> None:
     errors += check_request_limits_match()
     print("\nStatic hygiene\n")
     errors += check_no_stale_references()
+    print("\nPackage completeness\n")
+    errors += check_package_completeness()
+    print("\nRelease record\n")
+    errors += check_release_record()
 
     print()
     if errors:
         sys.exit(f"FAILED: {errors} problem(s).")
-    print("OK — minimal permissions, allowlist matches the registry.")
+    print("OK — minimal permissions, allowlist matches the registry, package complete.")
 
 
 if __name__ == "__main__":
