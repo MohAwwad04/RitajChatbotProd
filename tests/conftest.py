@@ -46,3 +46,16 @@ def reset_readiness():
     readiness.reset_for_tests()
     yield readiness
     readiness.reset_for_tests()
+
+
+def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
+    """Close process-wide clients before native worker threads are torn down.
+
+    qdrant-client can leave a transport worker alive after the final test.  On
+    Python 3.11 in GitHub Actions that aborted the interpreter after all 602
+    tests had passed, turning a green suite into exit 134.
+    """
+    from ritaj import llm, vectorstore
+
+    vectorstore.close()
+    llm.reset_client()
