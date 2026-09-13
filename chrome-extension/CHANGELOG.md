@@ -20,6 +20,13 @@ Dates are the date of the change, not of a store review.
 
 ---
 
+## 1.3.1 — 2026-09-13
+
+- Shorten the manifest description to 128 characters so Chrome Web Store
+  accepts the package (maximum: 132 characters).
+- Validate the store description limit during the extension check, before an
+  upload reaches the dashboard.
+
 ## 1.3.0 — unreleased (in the working tree as of 2026-08-25)
 
 **Not packaged, not submitted.** This is the version whose absence from the

@@ -25,6 +25,9 @@ behaviour contradicts its listing:
      extension trees, so "which build is in the store?" had no answer. Every
      manifest version must have a CHANGELOG section, and a version already in
      the release ledger may not be re-used for different contents.
+  6. **A store-rejected description.** Chrome limits the manifest description
+     to 132 characters; validate that locally instead of discovering it during
+     an upload.
 
 Usage: python scripts/check_extension.py
 """
@@ -66,6 +69,7 @@ PROHIBITED = {
 }
 
 ALLOWED_PERMISSIONS = {"storage", "sidePanel"}
+MAX_DESCRIPTION_CHARS = 132
 
 
 def check_manifest() -> int:
@@ -75,6 +79,15 @@ def check_manifest() -> int:
 
     if manifest.get("manifest_version") != 3:
         print("  ERROR manifest_version must be 3")
+        errors += 1
+
+    description = manifest.get("description", "")
+    if not description:
+        print("  ERROR manifest description is missing")
+        errors += 1
+    elif len(description) > MAX_DESCRIPTION_CHARS:
+        print(f"  ERROR manifest description is {len(description)} characters; "
+              f"Chrome Web Store allows at most {MAX_DESCRIPTION_CHARS}")
         errors += 1
 
     action = manifest.get("action", {})
