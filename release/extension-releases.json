@@ -1,9 +1,20 @@
 {
   "_": "Every build of the Chrome extension that left this repository, newest first. This file exists because 'which version is in the store, and what is in it?' had no answer on 2026-09-06: the manifest said 1.3.0, the only archive on disk said 1.2.0, three different extension trees had all been committed under the version string 1.2.0, and nothing recorded whether any of them had ever been uploaded. Rows are appended by scripts/record_extension_release.py; scripts/check_extension.py reads them, and refuses to let one version string mean two different payloads.",
-  "store_item_id": null,
+  "store_item_id": "phdjnedmikdofecgllepojhleillcapj",
   "store_listing_url": null,
   "_store_item_id": "Fill both in from the Chrome Web Store developer console the first time this is submitted (the item id is the 32-character string in the dashboard URL). Until then 'submitted' below cannot be verified from inside the repo, and the checks do not pretend otherwise.",
   "releases": [
+    {
+      "version": "1.3.1",
+      "built_from": "c2c40a9",
+      "built_at": "2026-09-13T18:53:46Z",
+      "package_sha256": "30ccb847869f2c5c20bbebf726581439df5116a7e74fd8a376aa48a8d63fc4a1",
+      "payload_sha256": "181227ec9b653e53a69b1fe6bbf1019ff717575d640c798596f3bce4f30214d5",
+      "file_count": 15,
+      "store_status": "built",
+      "published_at": null,
+      "note": "Chrome rejected v1.3.0 because its 143-character manifest description exceeded the 132-character limit; v1.3.1 fixes it and adds a local validation gate."
+    },
     {
       "version": "1.3.0",
       "built_from": "046e9fb",
