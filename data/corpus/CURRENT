@@ -1,0 +1,17 @@
+# WITHDRAWN 2026-08-25 — no corpus version is published.
+#
+# This pointer used to name `unverified-2026-08-20`, an artifact built from the
+# quarantined development corpus: 92 chunks, 0 approved documents, sources
+# off-domain and partly SAMPLE placeholder text. It was published deliberately
+# so the assistant would answer something while an authorized Ritaj acquisition
+# path was pursued, and the two-round QA pass shows what that bought — confident
+# answers about faculty counts and per-credit tuition, cited to nothing.
+#
+# The artifact itself is still on disk at data/corpus/unverified-2026-08-20/ and
+# the version is recorded in data/corpus/PREVIOUS, so this is reversible by
+# copying that value back here. It is NOT reversible by accident:
+# REQUIRE_VERIFIED_CORPUS refuses to serve an artifact whose manifest says
+# `verified: false`, and production refuses to start with that flag off.
+#
+# Until an approved artifact is published, factual chat answers NO_CORPUS and
+# the page finder keeps working. See HANDBOOK.md §5 and data/quarantine/README.md.

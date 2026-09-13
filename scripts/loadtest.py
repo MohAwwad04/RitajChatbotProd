@@ -75,7 +75,7 @@ class Result:
 def build_client(generation_delay: float = 0.05, fail: bool = False):
     """A TestClient stubbed at the HTTP layer, not at the application layer.
 
-    Only `httpx.stream` is replaced, so everything above it runs for real:
+    Only the pooled client's `stream` method is replaced, so everything above it runs for real:
     admission controls, the concurrency cap, generate.py's prompt assembly,
     llm.py's stream parsing and retry logic, and the budget metering that reads
     the provider's `usage` block. Stubbing `answer_stream` instead — the obvious
@@ -124,7 +124,11 @@ def build_client(generation_delay: float = 0.05, fail: bool = False):
                    '"usage":{"prompt_tokens":4000,"completion_tokens":500}}')
             yield "data: [DONE]"
 
-    llm.httpx.stream = lambda *a, **k: _StubStream()
+    class _StubClient:
+        def stream(self, *_a, **_k):
+            return _StubStream()
+
+    llm._http = lambda: _StubClient()
     llm._sleep_before_retry = lambda _a: None
     llm._breaker = llm._CircuitBreaker()
 

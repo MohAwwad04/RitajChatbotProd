@@ -100,9 +100,19 @@ release/*
 # how it stops having one again. See chrome-extension/CHANGELOG.md.
 !release/extension-releases.json
 
-# Built corpus artifacts. data/corpus/CURRENT and the artifact directories are
-# build outputs; the manifest that produces them (data/sources.yaml) is tracked.
-data/corpus/
+# Built corpus artifacts: the artifact directories are build outputs, and the
+# manifest that produces them (data/sources.yaml) is tracked.
+#
+# The two pointer files are the exception, for the same reason as the release
+# ledger above: they are no longer derived from the tree. CURRENT is a
+# hand-written withdrawal note explaining why nothing is published, and PREVIOUS
+# is the rollback record — "copy this value back into CURRENT" is the documented
+# 2am recovery, and until now that value existed only on one laptop. Ignoring
+# them also made tests/test_corpus_gate.py assert nothing in CI: with no pointer
+# on disk, `current_version() is None` passed for the wrong reason.
+data/corpus/*
+!data/corpus/CURRENT
+!data/corpus/PREVIOUS
 
 # Operator plaintext — generated locally, moved to a password manager, deleted.
 # Untracked is not enough: one `git add -A` turns an untracked secret into a
