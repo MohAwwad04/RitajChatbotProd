@@ -27,6 +27,19 @@ from ritaj import evidence, generate
 RITAJ = "https://ritaj.birzeit.edu"
 
 
+@pytest.fixture
+def unit_grounding(monkeypatch):
+    """Keep finalize tests model-free and independent of a live Qdrant store."""
+    from ritaj import bm25, grounding
+
+    monkeypatch.setattr(bm25, "document_vectors", lambda: {})
+    monkeypatch.setattr(
+        grounding,
+        "embed_passages",
+        lambda texts: [[1.0] for _ in texts],
+    )
+
+
 def _passage(text: str, **meta):
     base = {"source": "s", "title": "t", "url": f"{RITAJ}/reg/", "language": "en"}
     base.update(meta)
@@ -204,7 +217,7 @@ def test_the_refusal_states_no_figure_of_its_own():
         assert not evidence.claims_in(text)
 
 
-def test_finalize_never_emits_the_invented_total():
+def test_finalize_never_emits_the_invented_total(unit_grounding):
     """Whichever guardrail catches it, the number must not reach the student.
 
     Two independent gates can refuse this — the grounding checker (the sentence
@@ -245,7 +258,7 @@ def test_the_evidence_gate_is_what_fires_when_grounding_passes(monkeypatch):
     assert final == evidence.clarification("كم قسط هندسة الحاسوب؟")
 
 
-def test_finalize_lets_a_supported_answer_through_and_reports_the_check():
+def test_finalize_lets_a_supported_answer_through_and_reports_the_check(unit_grounding):
     passages = [_passage("Tuition is 125 JD per credit hour.")]
     final, report, repaired = generate.finalize(
         "The credit-hour rate is 125 JD [1].", passages, "how much per credit?")

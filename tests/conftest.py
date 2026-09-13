@@ -20,6 +20,8 @@ os.environ.setdefault("STARTUP_INIT", "0")
 os.environ.setdefault("ENVIRONMENT", "development")
 os.environ.setdefault("LLM_DAILY_NEURON_BUDGET", "0")  # budget guard off unless a test sets it
 os.environ.setdefault("LLM_DAILY_CALL_CAP", "0")
+os.environ.setdefault("QDRANT_MODE", "embedded")
+os.environ.setdefault("QDRANT_PATH", ":memory:")
 
 # The suite must not write to — or delete from — the developer's real chat log.
 #
