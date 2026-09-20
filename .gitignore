@@ -8,6 +8,7 @@
 # files someone remembered to list.
 .env.*
 !.env.example
+!.env.collaborator.example
 *.env
 .env*.bak*
 # Plaintext operator credentials. Never commit: /admin accounts are configured
@@ -34,6 +35,8 @@ build/
 
 # ---- Generated / runtime data (rebuilt with scripts/build_index.py) ----
 qdrant_storage/
+.local/
+artifacts/
 
 # ---- Caches ----
 .pytest_cache/

@@ -270,7 +270,7 @@
       <div class="panel">
         <div class="panel-head">🛠 Training (rebuild index)</div>
         <div class="panel-body">
-          <p class="depl" style="margin:0 0 10px">Re-chunks <code>data/raw/</code> with the current chunking settings, re-embeds, and upserts into Qdrant. Run after changing any <span class="req retrain">RETRAIN</span> parameter.</p>
+          <p class="depl" style="margin:0 0 10px">Local embedded mode only: re-chunks the approved manifest sources, or <code>data/quarantine/</code> when none are approved, then re-embeds the collection. Remote publication must use the versioned build-and-alias workflow. Run after changing any <span class="req retrain">RETRAIN</span> parameter.</p>
           <div class="opbtns"><button id="op-train">Rebuild index</button><span id="train-out" class="toast"></span></div>
         </div>
       </div>
@@ -773,7 +773,9 @@
       const b = document.getElementById("op-train"); b.disabled = true;
       toast("train-out", "Rebuilding index… (re-embeds the corpus, slow)");
       try {
-        const d = await (await fetch("/admin/train", { method: "POST" })).json();
+        const response = await fetch("/admin/train", { method: "POST" });
+        const d = await response.json();
+        if (!response.ok) throw new Error(d.detail || `HTTP ${response.status}`);
         toast("train-out", `Done — ${d.chunks_indexed} chunks (${d.strategy}, ${d.chunk_target}w/${d.chunk_overlap}o).`, "ok");
         await loadPoints();  // index changed → refresh the 3D space
       } catch (e) { toast("train-out", "Failed: " + e, "err"); }

@@ -799,7 +799,22 @@ def admin_reset_config():
 
 @app.post("/admin/train", dependencies=_ADMIN)
 def admin_train():
-    """Rebuild the vector index from data/raw with the current chunk settings."""
+    """Rebuild the local embedded index with the current chunk settings.
+
+    A remote deployment reads through a versioned alias. Rebuilding the plain
+    collection here would either update a collection nobody reads or bypass the
+    verified publish-and-swap workflow. Remote publication therefore stays an
+    offline operator action (`scripts/build_index.py --publish`).
+    """
+    if config.qdrant_mode() != "embedded" or settings.qdrant_alias:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The dashboard rebuild is local-only. Build and validate a "
+                "versioned corpus with scripts/build_index.py --publish, then "
+                "move the remote Qdrant alias."
+            ),
+        )
     count = ingest.build_index()
     return {"status": "ok", "chunks_indexed": count,
             "strategy": runtime_config.get("chunk_strategy"),

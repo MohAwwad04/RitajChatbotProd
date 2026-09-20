@@ -17,11 +17,26 @@ metadata, not something answering should depend on.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 # data/corpus/ at the repo root, resolved independently of the cwd
 # (src/ritaj/corpus.py -> parents[2] is the repo root), like links.py does.
-CORPUS_ROOT = Path(__file__).resolve().parents[2] / "data" / "corpus"
+#
+# Local collaborators can point this at `.local/corpus` so publishing an
+# explicitly-unverified development artifact never edits the tracked
+# data/corpus/CURRENT withdrawal record.  Production leaves it unset and keeps
+# the release-controlled path below.
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_configured_root = os.getenv("CORPUS_ROOT", "").strip()
+CORPUS_ROOT = (
+    Path(_configured_root).expanduser()
+    if _configured_root
+    else _PROJECT_ROOT / "data" / "corpus"
+)
+if not CORPUS_ROOT.is_absolute():
+    CORPUS_ROOT = _PROJECT_ROOT / CORPUS_ROOT
+CORPUS_ROOT = CORPUS_ROOT.resolve()
 CURRENT_POINTER = CORPUS_ROOT / "CURRENT"
 # The version CURRENT pointed at before it was withdrawn. Rollback is "copy this
 # value back into CURRENT", which is a thing a person can do under pressure at

@@ -52,23 +52,35 @@ node scripts/e2e_extension.mjs   20/20 in real Chromium
 
 ## Quick start
 
+For a complete local collaborator setup (editable development corpus, embedded
+database, local Chrome extension and database import/export), use
+[`COLLABORATOR_SETUP.md`](COLLABORATOR_SETUP.md). The short path is:
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e .
-cp .env.example .env                 # defaults to Ollama + local Qdrant
+pip install -e ".[dev]"
+cp .env.collaborator.example .env
+ollama pull gemma4:e2b
+python scripts/local_db.py setup
 
 pytest -q                            # model-free
-uvicorn ritaj.api:app --reload --app-dir src
+python scripts/local_db.py serve
 ```
 
-Then open http://127.0.0.1:8000 for the portal, or load
-`chrome-extension/` unpacked at `chrome://extensions` for the side panel.
+Then open http://127.0.0.1:8000 for the portal. For a side panel connected to
+the local backend, load `.local/chrome-extension/` unpacked at
+`chrome://extensions`. The tracked `chrome-extension/` is the v1.3.1 release
+and intentionally stays connected to the hosted backend.
 
-To exercise the whole pipeline before an approved corpus exists:
+The local database is built from `data/quarantine/`, so it is explicitly marked
+unverified. Edit those Markdown files and rebuild with:
 
 ```bash
-python scripts/build_index.py --dev  # dev corpus, refused in production
+python scripts/local_db.py rebuild
 ```
+
+Production still refuses this corpus. Approved releases use `data/sources.yaml`
+and the publish workflow in [`HANDBOOK.md`](HANDBOOK.md).
 
 ---
 
