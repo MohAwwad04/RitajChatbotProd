@@ -83,6 +83,14 @@ def test_collaborator_packager_refuses_real_environment_files():
     assert package._safe_relative(ROOT / ".env.collaborator.example") == ".env.collaborator.example"
 
 
+def test_codex_handoff_forbids_hardcoded_answer_fixes():
+    brief = (ROOT / "START_HERE_FOR_CODEX.md").read_text(encoding="utf-8").lower()
+    assert "do not hardcode" in brief
+    assert "edit qdrant" in brief
+    assert "change code only" in brief
+    assert "regression" in brief
+
+
 def test_dashboard_rebuild_refuses_remote_alias_mode(monkeypatch):
     monkeypatch.setattr(settings, "qdrant_mode", "remote")
     monkeypatch.setattr(settings, "qdrant_alias", "ritaj_current")

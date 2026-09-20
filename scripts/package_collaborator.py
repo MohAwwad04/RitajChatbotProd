@@ -83,6 +83,11 @@ def build(database: Path, output: Path) -> None:
 
     database_name = "database/ritaj-local-db.zip"
     entries.append((database_name, database.read_bytes()))
+    # Put the Codex brief at archive root as well as inside the repository so it
+    # is the first useful file after extraction, before any tool opens corpus
+    # documents that may contain untrusted text.
+    start_here = ROOT / "START_HERE_FOR_CODEX.md"
+    entries.append(("START_HERE_FOR_CODEX.md", start_here.read_bytes()))
     checksums = {name: _sha256_bytes(content) for name, content in entries}
 
     def git(*args: str) -> str:

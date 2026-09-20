@@ -20,6 +20,9 @@ configuration, and leave every fix covered by an evaluation or automated test.
 - The development corpus is unverified. Do not weaken the production
   `REQUIRE_VERIFIED_CORPUS` guard or describe quarantine content as approved.
 - Edit source documents, not binary Qdrant files. The database is derived state.
+- Do not hardcode factual answers, individual questions, source-specific score
+  boosts or one-off keyword branches in application code. Diagnose the failing
+  RAG stage first and change code only for a demonstrated general defect.
 - Preserve unrelated user changes and inspect `git status` before editing.
 
 ## Bootstrap
@@ -84,6 +87,11 @@ For each bad answer:
 6. Re-run the focused test, the full test suite and the model-free policy gates.
 7. Report before/after retrieval and answer evidence, not only that the response
    “looks better.”
+
+If correct source content plus a rebuild still fails, add a failing test before
+changing code. The fix must generalize beyond the original wording and include
+a negative case. Do not lower relevance/grounding thresholds or swap models
+without measuring both recovered answers and newly introduced false positives.
 
 Read [`COLLABORATOR_SETUP.md`](COLLABORATOR_SETUP.md) for database export/import,
 Windows commands, extension loading and the Git sharing workflow. Read
