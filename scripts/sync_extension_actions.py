@@ -79,6 +79,8 @@ def build() -> str:
             "requires_confirmation": a.requires_confirmation,
             "intents_ar": a.intents_ar,
             "intents_en": a.intents_en,
+            "path_ar": a.path_ar,
+            "path_en": a.path_en,
             "min_confidence": a.min_confidence,
         }
         for a in actions

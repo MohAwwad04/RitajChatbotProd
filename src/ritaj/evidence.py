@@ -62,8 +62,14 @@ _UNITS: list[tuple[str, re.Pattern[str]]] = [
         r"ساعه|ساعات|ساعة|معتمده|معتمدة|وحده\s*دراسيه"
         r"|\bcredits?\b|\bcredit\s*hours?\b|\bhours?\b",
         re.I)),
+    # "بوابه"/"بوابات" deliberately excluded: in this corpus they overwhelmingly
+    # mean the Ritaj *portal* ("بوابة ريتاج"), not a physical campus gate, and
+    # every "1. ... على بوابة ريتاج ..." step the system prompt itself asks the
+    # model to write (numbered procedures) put a step marker within _CONTEXT of
+    # the word — misreading the step number as a claim about a count of gates
+    # and withholding an otherwise correct, fully-cited answer.
     ("count", re.compile(
-        r"بوابه|بوابات|مدخل|مداخل|كليه|كليات|قسم|اقسام|مبنى|مباني|طابق|طوابق"
+        r"مدخل|مداخل|كليه|كليات|قسم|اقسام|مبنى|مباني|طابق|طوابق"
         r"|\bgates?\b|\bentrances?\b|\bfaculty\b|\bfaculties\b|\bdepartments?\b"
         r"|\bbuildings?\b|\bfloors?\b",
         re.I)),
@@ -78,13 +84,25 @@ _UNITS: list[tuple[str, re.Pattern[str]]] = [
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 _LONG_RUN = re.compile(r"\d{7,}")
 
+# A numbered list/step marker — "1.", "2)" — at the start of a line is
+# formatting, never a factual claim, no matter what word follows it on that
+# line. Matched and excluded BEFORE the unit-proximity check runs, so a
+# procedure's own step numbers can never be misread as a count/fee/hours/phone
+# claim just because a source-derived word (e.g. "بوابة ريتاج", the Ritaj
+# *portal*, or "ساعات مكتبية", *office* hours) happens to follow within
+# _CONTEXT characters. Capped at two digits: procedures don't run to 100 steps.
+_LIST_MARKER = re.compile(r"(?:^|\n)\s*(\d{1,2})[.\)]\s")
+
 # How far either side of a number to look for the word that gives it meaning.
 # One short clause: wide enough for «125 ديناراً أردنياً للساعة المعتمدة»,
 # narrow enough that the next sentence's units do not bleed in.
 _CONTEXT = 40
 
-# Citation markers are ours, not claims.
-_CITE = re.compile(r"\[\d+\]")
+# Citation markers are ours, not claims — including a multi-source citation in
+# one bracket ([1، 2] / [1, 2]), which is how the model naturally writes it,
+# especially in Arabic. Matching only [N] left the "2" in "[1، 2]" unstripped,
+# so it was then scanned as a bare number and reported as an invented fact.
+_CITE = re.compile(r"\[\s*\d+(?:\s*[,،]\s*\d+)*\s*\]")
 
 
 @dataclass
@@ -179,9 +197,12 @@ def claims_in(answer: str) -> list[Claim]:
     """
     text = _normalize(_CITE.sub(" ", answer or ""))
     spans = _unit_spans(text)
+    list_markers = {m.span(1) for m in _LIST_MARKER.finditer(text)}
     out: list[Claim] = []
     seen: set[tuple[str, str]] = set()
     for match in _NUMBER.finditer(text):
+        if (match.start(), match.end()) in list_markers:
+            continue
         raw = match.group(0)
         value = _canonical(raw)
         if _YEAR.fullmatch(raw):

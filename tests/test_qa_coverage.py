@@ -183,15 +183,8 @@ def test_every_ci_gate_the_mapping_names_is_wired_into_the_workflow():
 
 
 def test_the_layer_two_and_three_gates_are_recorded_as_blocked():
-    """Layers 2 and 3 need an approved corpus, and there isn't one.
+    """The new corpus approves menu routes; factual QA still lacks page text."""
+    from ritaj import source_policy
 
-    Recorded here so "the QA set is in CI" cannot be read as "the QA set
-    passes". What runs today is the model-free layer. Retrieval against a
-    versioned approved corpus, and full answer/grounding in staging, are
-    unrunnable until acquisition completes — which is a human step this
-    repository cannot take.
-    """
-    from ritaj import corpus, source_policy
-
-    assert not source_policy.load_and_validate(check_content=False).approved
-    assert corpus.current_version() is None
+    approved = source_policy.load_and_validate(check_content=False).approved
+    assert approved and all(s.fact_type == "navigation-route" for s in approved)

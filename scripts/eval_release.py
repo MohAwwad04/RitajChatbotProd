@@ -35,11 +35,14 @@ def load() -> dict:
     return yaml.safe_load(SET_PATH.read_text(encoding="utf-8"))
 
 
-def gate(data: dict) -> int:
+def gate(data: dict, *, navigation_only: bool = False) -> int:
     """Fail while the set is too small to support the release thresholds."""
     problems = 0
     print("Release-set completeness\n")
     for category, required in data["required_counts"].items():
+        if navigation_only and category in {"answerable", "calendar"}:
+            print(f"  SKIP {category:<14} navigation-only release")
+            continue
         have = len(data.get(category) or [])
         status = "OK " if have >= required else "SHORT"
         if have < required:
@@ -222,11 +225,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--gate", action="store_true",
                     help="check completeness only (model-free, for CI)")
+    ap.add_argument("--navigation-only", action="store_true",
+                    help="gate the route-only release without factual-answer cases")
     args = ap.parse_args()
 
     data = load()
     if args.gate:
-        sys.exit(1 if gate(data) else 0)
+        sys.exit(1 if gate(data, navigation_only=args.navigation_only) else 0)
 
     failures = run_model_free(data)
     if failures:

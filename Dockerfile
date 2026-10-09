@@ -1,6 +1,6 @@
 # Single-container deploy (Hugging Face Spaces / any Docker host).
 # FastAPI orchestrator + embedder + reranker + embedded Qdrant + student portal.
-# CPU-only. The LLM is a hosted OpenAI-compatible API (set via env).
+# CPU-only. Ollama and its answer model run in this container. Qdrant is remote.
 #
 # Pinned by DIGEST, not by tag. `python:3.11-slim` is a moving target: the same
 # Dockerfile built a month apart produces different images, so a rebuild of a
@@ -16,24 +16,51 @@ ENV PYTHONUNBUFFERED=1 \
     # the ~2GB embedder + reranker. Kept under /app so it survives in the layer.
     HF_HOME=/app/.cache/hf \
     HF_HUB_DISABLE_TELEMETRY=1 \
-    # Embedded Qdrant storage. Declared here rather than only as a dashboard
-    # variable, so the container's behaviour is visible in the repo and a fresh
-    # deploy can't miss it. /tmp because the app dir is read-only on HF Spaces.
-    # Embedded-mode default. scripts/start.sh UNSETS this when
-    # QDRANT_MODE=remote — an image ENV cannot be cleared from the host,
-    # so the entrypoint is the only place that can remove it.
-    QDRANT_PATH=/tmp/qdrant \
+    # Production requires a separate Qdrant service, supplied at deployment.
+    QDRANT_MODE=remote \
     ENVIRONMENT=production \
     # Production serves the prebuilt corpus artifact; embedding at boot is the
     # slow path that caused the launch timeout.
     ALLOW_INDEX_BUILD_ON_BOOT=0 \
     # Two cores, one model copy: keep generation concurrency small.
-    MAX_CONCURRENT_GENERATIONS=2
+    MAX_CONCURRENT_GENERATIONS=1 \
+    CHAT_LOG_MODE=aggregate \
+    NAVIGATION_ONLY=1 \
+    LLM_BASE_URL=http://127.0.0.1:11434/v1 \
+    LLM_API_KEY=ollama \
+    LLM_MODEL=qwen3:4b-instruct \
+    LLM_DAILY_NEURON_BUDGET=0 \
+    OLLAMA_HOST=127.0.0.1:11434 \
+    OLLAMA_MODELS=/app/.cache/ollama \
+    OLLAMA_NUM_PARALLEL=1 \
+    OLLAMA_MAX_LOADED_MODELS=1
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get install -y --no-install-recommends curl zstd \
     && rm -rf /var/lib/apt/lists/*
+
+# Official Ollama release, pinned by digest for both Docker Desktop ARM64 and
+# AMD64 deployment hosts. No install script runs at build.
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+      amd64) ollama_sha=cf95886728959aa09910bb34de5cca1cc5a8f68003b5597197d3f2c2d57c0804 ;; \
+      arm64) ollama_sha=6a9e5b3650c2024d8a78da86b23876f6eea238657a3262d7e5ec0f3688c5d28e ;; \
+      *) echo "Unsupported Ollama architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl --retry 3 -fL -o /tmp/ollama.tar.zst \
+      "https://github.com/ollama/ollama/releases/download/v0.34.0/ollama-linux-${TARGETARCH}.tar.zst" \
+    && echo "$ollama_sha  /tmp/ollama.tar.zst" | sha256sum -c - \
+    && tar --use-compress-program=unzstd -xf /tmp/ollama.tar.zst -C /usr \
+    && rm /tmp/ollama.tar.zst
+
+# Bake answer weights into the image. Inference never calls an external model.
+RUN mkdir -p "$OLLAMA_MODELS" \
+    && (ollama serve >/tmp/ollama-build.log 2>&1 & pid=$!; \
+        for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null && break || sleep 1; done; \
+        ollama pull qwen3:4b-instruct; result=$?; \
+        test "$(ollama list | awk '$1 == "qwen3:4b-instruct" {print $2}')" = "0edcdef34593" || result=1; \
+        kill "$pid"; wait "$pid" || true; exit "$result")
 
 # Runtime dependencies from a locked, fully hashed resolution.
 #
@@ -52,14 +79,6 @@ RUN pip install --no-cache-dir --require-hashes \
       --extra-index-url https://download.pytorch.org/whl/cpu \
       -r requirements.lock.txt
 
-# Editable install so `ritaj` keeps importing from /app/src (api.py resolves the
-# portal path relative to the source tree). --no-deps because the lock above
-# already installed them, hash-verified; without it pip would re-resolve and
-# quietly undo the pinning.
-COPY pyproject.toml ./
-COPY src ./src
-RUN pip install --no-cache-dir --no-deps -e .
-
 # Pre-download (bake) the embedder + reranker into the image, at the SAME
 # revisions config.py loads at runtime. A bare repo name resolves to whatever is
 # on the hub that day, so an unpinned rebuild can bake different weights than
@@ -69,6 +88,12 @@ ARG RERANK_REVISION=953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
 RUN python -c "from sentence_transformers import SentenceTransformer, CrossEncoder; \
 SentenceTransformer('intfloat/multilingual-e5-large', revision='${EMBED_REVISION}'); \
 CrossEncoder('BAAI/bge-reranker-v2-m3', revision='${RERANK_REVISION}')"
+
+# Source edits do not invalidate the model-weight layers above.
+# --no-deps keeps the hash-verified runtime lock unchanged.
+COPY pyproject.toml ./
+COPY src ./src
+RUN pip install --no-cache-dir --no-deps -e .
 
 # Offline from here on — set AFTER the bake, not before it.
 #

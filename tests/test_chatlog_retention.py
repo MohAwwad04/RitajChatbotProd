@@ -159,5 +159,5 @@ def test_the_shipped_config_is_the_one_the_policy_describes():
     change to config.py is caught here rather than as a confusing diff in a
     disclosure gate.
     """
-    assert settings.chat_log_mode == "full"
+    assert settings.chat_log_mode == "aggregate"
     assert settings.chat_log_retention_days == 7

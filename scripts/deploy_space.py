@@ -115,9 +115,10 @@ def _check_stage_covers_dockerfile() -> None:
 
 # Never stage these, whatever ends up inside a staged directory: the quarantine
 # folder holds corpus material that deliberately failed source policy (Phase 2),
-# and the raw snapshots are audit inputs, not runtime data.
+# and only the reviewed navigation snapshots are staged for provenance checks.
 STAGE_EXCLUDE = shutil.ignore_patterns(
-    "__pycache__", ".DS_Store", "*.pyc", "quarantine", "snapshots", ".env", "*.rtf",
+    "__pycache__", ".DS_Store", "*.pyc", "quarantine", "local_observed",
+    "calendar_facts.yaml", ".env", "*.rtf",
 )
 
 
@@ -212,6 +213,7 @@ SPACE_VARIABLES = [
     "LLM_CONNECT_TIMEOUT_SECONDS", "LLM_READ_TIMEOUT_SECONDS",
     "MAX_CONCURRENT_GENERATIONS", "TRUSTED_PROXY_COUNT",
     "QDRANT_MODE", "QDRANT_COLLECTION_ALIAS", "QDRANT_PATH",
+    "REQUIRE_VERIFIED_CORPUS", "NAVIGATION_ONLY",
     "COLLECTION", "CHAT_LOG_MODE", "CHAT_LOG_RETENTION_DAYS",
     "CORS_ORIGINS", "EXTENSION_ID",
     "MAX_MESSAGE_CHARS", "MAX_BODY_BYTES", "HISTORY_MAX_TURNS", "HISTORY_MAX_CHARS",

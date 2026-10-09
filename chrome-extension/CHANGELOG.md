@@ -20,6 +20,21 @@ Dates are the date of the change, not of a store review.
 
 ---
 
+## 1.5.0 — navigation corpus test release (2026-10-09)
+
+- Uses the verified 27-route RAG index on remote Qdrant.
+- Answers with short Arabic or English click directions and a reviewed Open button.
+- Adds common course-registration and calendar question phrasings.
+- Keeps the 400×600 toolbar popup and server-side Ollama model.
+
+## 1.4.0 — local review build (2026-10-08)
+
+- Toolbar opens a 400×600 chat popup. Conversation remains in local storage.
+- Added observed Ritaj site-map routes and click directions in Arabic and English.
+- Corrected the Course Browser destination and constrained its `mode=CB` query.
+- Navigation answers use the reviewed route catalog without waiting for the model.
+
+
 ## 1.3.1 — 2026-09-13
 
 - Shorten the manifest description to 128 characters so Chrome Web Store

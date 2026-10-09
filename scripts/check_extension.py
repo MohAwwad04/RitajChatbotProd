@@ -68,7 +68,7 @@ PROHIBITED = {
     "<all_urls>": "blanket host access",
 }
 
-ALLOWED_PERMISSIONS = {"storage", "sidePanel"}
+ALLOWED_PERMISSIONS = {"storage"}
 MAX_DESCRIPTION_CHARS = 132
 
 
@@ -91,18 +91,15 @@ def check_manifest() -> int:
         errors += 1
 
     action = manifest.get("action", {})
-    if "default_popup" in action:
-        print("  ERROR action.default_popup is set — the icon must open the side panel")
+    if not action.get("default_popup"):
+        print("  ERROR action.default_popup is missing")
         errors += 1
-
-    if not manifest.get("side_panel", {}).get("default_path"):
-        print("  ERROR side_panel.default_path is missing")
+    elif not (EXT / action["default_popup"]).is_file():
+        print("  ERROR action.default_popup does not exist")
         errors += 1
-    else:
-        panel = EXT / manifest["side_panel"]["default_path"]
-        if not panel.is_file():
-            print(f"  ERROR side_panel.default_path {panel.name} does not exist")
-            errors += 1
+    if manifest.get("side_panel") or "sidePanel" in manifest.get("permissions", []):
+        print("  ERROR stale side panel wiring remains")
+        errors += 1
 
     worker = manifest.get("background", {}).get("service_worker")
     if not worker:

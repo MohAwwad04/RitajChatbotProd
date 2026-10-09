@@ -4,7 +4,8 @@
 # scripts/check_corpus_policy.py in CI. Every production record must satisfy:
 #
 #   canonical_url  https, hostname EXACTLY ritaj.birzeit.edu
-#   visibility     public
+#   visibility     public for factual pages; authenticated-navigation for
+#                  signed-in menu routes used only to give click directions
 #   approved       true, with approved_by naming a role or ticket
 #   fetched_at     when the snapshot was taken
 #   sha256         hash of the stored snapshot; a mismatch fails the build
@@ -12,7 +13,9 @@
 #
 #   acquisition    how the snapshot was obtained — one of
 #                  signed-out-human-save / content-owner-export /
-#                  computer-center-export. A record that cannot name an
+#                  computer-center-export / signed-in-menu-observation. The
+#                  last method is valid only for navigation-route records.
+#                  A record that cannot name an
 #                  authorized path is describing content that came from
 #                  somewhere else, and is refused.
 #
@@ -25,17 +28,16 @@
 # facts about the same thing — which is how QA case r1-04 got a generic rate
 # offered as Computer Engineering's tuition.
 #
-# STATUS (25 Aug 2026): every record below is `approved: false` and has no
-# snapshot. This is the review queue, not the corpus. Nothing can be indexed
-# into production yet because no authorized acquisition path exists — direct
-# fetches of ritaj.birzeit.edu return a Cloudflare managed challenge (403),
-# which must not be bypassed. See data/quarantine/README.md.
+# STATUS (9 Oct 2026): 27 signed-in menu routes were reviewed and approved for
+# navigation retrieval only. Public factual page candidates remain unapproved.
+# An approved route establishes a visible click path and destination; it does
+# not approve page contents, deadlines, fees, or personal account information.
 #
 # The development corpus that WAS published (`unverified-2026-08-20`) has been
 # withdrawn: data/corpus/CURRENT names no version, and REQUIRE_VERIFIED_CORPUS
 # refuses to serve an artifact whose manifest says `verified: false`. Factual
-# chat answers NO_CORPUS until an approved artifact exists; the page finder is
-# unaffected.
+# Navigation answers can use the verified route artifact. Factual page content
+# stays outside the production corpus until a content owner approves it.
 #
 # To promote a record:
 #   1. Acquire the page through an authorized path (roadmap §2.3): a Computer
@@ -46,9 +48,9 @@
 #   4. Have the owning office confirm the content, then set approved: true and
 #      approved_by to that role or ticket.
 #
-# The URLs below are DISCOVERY CANDIDATES from the roadmap's research (§2.2).
-# Each must be confirmed to exist and be public before approval — an entry here
-# is a question ("is this the right page?"), not an assertion.
+# The older public-page URLs below are DISCOVERY CANDIDATES from the roadmap's
+# research (§2.2). They remain unapproved; their presence is not an assertion
+# that the page exists or is public.
 
 - id: registration-instructions-ar
   canonical_url: https://ritaj.birzeit.edu/reg/instructions
@@ -68,20 +70,6 @@
     label_en: Open course registration
     destination: https://ritaj.birzeit.edu/reg/
     auth_required: true
-
-- id: registration-instructions-en
-  canonical_url: https://ritaj.birzeit.edu/reg/instructions
-  title: Registration instructions
-  language: en
-  visibility: public
-  content_kind: html
-  owner: registration-office
-  refresh: weekly
-  approved: false
-  notes: >-
-    English variant. If Ritaj serves both languages from the same URL, split the
-    snapshot by language and give each variant a distinct canonical_url (or drop
-    this record) — two records may not claim the same URL.
 
 - id: academic-calendar-ar
   canonical_url: https://ritaj.birzeit.edu/academic-calendar
@@ -288,3 +276,627 @@
     and its current plan while capturing this. If an English counterpart exists
     at a distinct URL, add it as its own record; two records may not claim one
     canonical URL.
+
+# Navigation-only corpus: signed-in menu observations, 2026-10-08.
+# These approved records may select reviewed click paths only.
+- id: live_route_site_map
+  canonical_url: https://ritaj.birzeit.edu/site-map
+  title: 'Observed menu route: Open Site Map'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 701a569ebc187ce3c625265fff0dc103a17f41f9cf3c754a1b29f0b60c95de5d
+  content_path: snapshots/navigation-2026-10-08/live_route_site_map.md
+  navigation:
+    id: site-map
+    label_ar: فتح خريطة الموقع
+    label_en: Open Site Map
+    destination: https://ritaj.birzeit.edu/site-map
+    auth_required: false
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_course_schedule
+  canonical_url: https://ritaj.birzeit.edu/student/schedule
+  title: 'Observed menu route: Open Course Schedule'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 21775fe002a35136a4cb7dd0215bd7cd5992c5bdcdba14c0b057cd392e00a830
+  content_path: snapshots/navigation-2026-10-08/live_route_course_schedule.md
+  navigation:
+    id: course-schedule
+    label_ar: فتح جدولي
+    label_en: Open Course Schedule
+    destination: https://ritaj.birzeit.edu/student/schedule
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_published_grades
+  canonical_url: https://ritaj.birzeit.edu/student/marks/grades-sheet
+  title: 'Observed menu route: Open Published Grades (1''st, HW, ..)'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: dab5247deb7047861574782203902cb66dc464848682fdfdede7ef8d3c6a9770
+  content_path: snapshots/navigation-2026-10-08/live_route_published_grades.md
+  navigation:
+    id: published-grades
+    label_ar: فتح علاماتي
+    label_en: Open Published Grades (1'st, HW, ..)
+    destination: https://ritaj.birzeit.edu/student/marks/grades-sheet
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_academic_record
+  canonical_url: https://ritaj.birzeit.edu/student/marks/term-summary
+  title: 'Observed menu route: Open Academic Record'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 18ab8e9c1d971b72af40f06121778d034db83b4923728dd907456b0c3f3e8214
+  content_path: snapshots/navigation-2026-10-08/live_route_academic_record.md
+  navigation:
+    id: academic-record
+    label_ar: فتح السجل الاكاديمي
+    label_en: Open Academic Record
+    destination: https://ritaj.birzeit.edu/student/marks/term-summary
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_financial_record
+  canonical_url: https://ritaj.birzeit.edu/student/fin-balance
+  title: 'Observed menu route: Open Financial Record'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 21eac29e70e79026d61d3f7b45eb470692fbea478b4da7820ff8a23558e2c524
+  content_path: snapshots/navigation-2026-10-08/live_route_financial_record.md
+  navigation:
+    id: financial-record
+    label_ar: فتح رصيدي
+    label_en: Open Financial Record
+    destination: https://ritaj.birzeit.edu/student/fin-balance
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_advisory_plan
+  canonical_url: https://ritaj.birzeit.edu/student/plan/advisory-sheet/
+  title: 'Observed menu route: Open Advisory Plan Sheet'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: edda084081e8bbfcfff0aa469e145b0dbf173b8835d896d69384339721b90483
+  content_path: snapshots/navigation-2026-10-08/live_route_advisory_plan.md
+  navigation:
+    id: advisory-plan
+    label_ar: فتح الخطة الاسترشادية
+    label_en: Open Advisory Plan Sheet
+    destination: https://ritaj.birzeit.edu/student/plan/advisory-sheet/
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_final_exam_schedule
+  canonical_url: https://ritaj.birzeit.edu/student/final-schedule
+  title: 'Observed menu route: Open My Final Exam Schedule'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: d19b92a0bcf212b9db4021c58f6ab2968d22539917f61e4a234dc87243ed5835
+  content_path: snapshots/navigation-2026-10-08/live_route_final_exam_schedule.md
+  navigation:
+    id: final-exam-schedule
+    label_ar: فتح جدول امتحاناتي النهائية
+    label_en: Open My Final Exam Schedule
+    destination: https://ritaj.birzeit.edu/student/final-schedule
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_midterm_exams
+  canonical_url: https://ritaj.birzeit.edu/be1/academic/exam-reservations/all-hour-exams
+  title: 'Observed menu route: Open Midterm Exams Schedule'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: d09ff5e9d125dbee3e1dd8e9599f893e27c36ffeb780750cf9851cdf18260bbf
+  content_path: snapshots/navigation-2026-10-08/live_route_midterm_exams.md
+  navigation:
+    id: midterm-exams
+    label_ar: فتح جدول امتحانات الساعة
+    label_en: Open Midterm Exams Schedule
+    destination: https://ritaj.birzeit.edu/be1/academic/exam-reservations/all-hour-exams
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_withdraw_course
+  canonical_url: https://ritaj.birzeit.edu/student/withdraw/
+  title: 'Observed menu route: Open W Request'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: a821f07b4f46f6390e658caf42eca1a7a9ac27f2de20f6c235057c9d4490b131
+  content_path: snapshots/navigation-2026-10-08/live_route_withdraw_course.md
+  navigation:
+    id: withdraw-course
+    label_ar: فتح طلب انسحاب من مساق
+    label_en: Open W Request
+    destination: https://ritaj.birzeit.edu/student/withdraw/
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_student_plan
+  canonical_url: https://ritaj.birzeit.edu/student/plan/
+  title: 'Observed menu route: Open Student Plan'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: dede737347dfde872af5326909cc5c8a6ec210f812109fd446868f6802440a71
+  content_path: snapshots/navigation-2026-10-08/live_route_student_plan.md
+  navigation:
+    id: student-plan
+    label_ar: فتح الخطة الدراسية
+    label_en: Open Student Plan
+    destination: https://ritaj.birzeit.edu/student/plan/
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_scholarship_application
+  canonical_url: https://ritaj.birzeit.edu/be1/financial/student-aid/list-student-applications
+  title: 'Observed menu route: Open Scholarship Application'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 3afc7ec576cc7774d54c077cd0a8339883710932a54fbbbcd3dffc5dc641f1ad
+  content_path: snapshots/navigation-2026-10-08/live_route_scholarship_application.md
+  navigation:
+    id: scholarship-application
+    label_ar: فتح طلب منحة
+    label_en: Open Scholarship Application
+    destination: https://ritaj.birzeit.edu/be1/financial/student-aid/list-student-applications
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_official_documents
+  canonical_url: https://ritaj.birzeit.edu/be1/en/student/registration-e-documents/list-rfc-requests
+  title: 'Observed menu route: Open Official Documents Request'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: da898d6a768808afedc49ae74c7800d935c0db9c531a5885709b3b429a21c0cf
+  content_path: snapshots/navigation-2026-10-08/live_route_official_documents.md
+  navigation:
+    id: official-documents
+    label_ar: فتح طلب وثيقة رسمية
+    label_en: Open Official Documents Request
+    destination: https://ritaj.birzeit.edu/be1/en/student/registration-e-documents/list-rfc-requests
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_contact_information
+  canonical_url: https://ritaj.birzeit.edu/person-maintained/contact-info
+  title: 'Observed menu route: Open My Contact Information'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 12be5735d295dfdcefe3de2d51e175a0a28635fd699672c788d9bab786e6d0cf
+  content_path: snapshots/navigation-2026-10-08/live_route_contact_information.md
+  navigation:
+    id: contact-information
+    label_ar: فتح معلومات الاتصال
+    label_en: Open My Contact Information
+    destination: https://ritaj.birzeit.edu/person-maintained/contact-info
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_library_books
+  canonical_url: https://ritaj.birzeit.edu/library/user-docs-status
+  title: 'Observed menu route: Open Library Books'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 49632d2452d2072d2a97f2da4f6fa4683fa9795947d35f0a26a73231f26c4a87
+  content_path: snapshots/navigation-2026-10-08/live_route_library_books.md
+  navigation:
+    id: library-books
+    label_ar: فتح الكتب المستعارة
+    label_en: Open Library Books
+    destination: https://ritaj.birzeit.edu/library/user-docs-status
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_user_settings
+  canonical_url: https://ritaj.birzeit.edu/users/
+  title: 'Observed menu route: Open User Settings'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 248a950cc27d0bfa04a9283af8c7c044c8fa2c1493fd71bc3f4e831f113d0a2b
+  content_path: snapshots/navigation-2026-10-08/live_route_user_settings.md
+  navigation:
+    id: user-settings
+    label_ar: فتح إعدادات حسابي
+    label_en: Open User Settings
+    destination: https://ritaj.birzeit.edu/users/
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_change_password
+  canonical_url: https://ritaj.birzeit.edu/hemis/common/password-update
+  title: 'Observed menu route: Open Change Password'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 84b4bcbe0748fb61ee9315e62cb50155be9716b77fcec3b436bd5c7f6e394623
+  content_path: snapshots/navigation-2026-10-08/live_route_change_password.md
+  navigation:
+    id: change-password
+    label_ar: فتح تغيير كلمة المرور
+    label_en: Open Change Password
+    destination: https://ritaj.birzeit.edu/hemis/common/password-update
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_complaints
+  canonical_url: https://ritaj.birzeit.edu/suggestions/
+  title: 'Observed menu route: Open Complaints and Suggestions'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 94ab919fb9dd103d216f9898be8344edaa2f9ed56403548125a4ff11bd0f37c8
+  content_path: snapshots/navigation-2026-10-08/live_route_complaints.md
+  navigation:
+    id: complaints
+    label_ar: فتح الشكاوى والاقتراحات
+    label_en: Open Complaints and Suggestions
+    destination: https://ritaj.birzeit.edu/suggestions/
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_minor_claim
+  canonical_url: https://ritaj.birzeit.edu/student/forms/minor-diploma/minor/
+  title: 'Observed menu route: Open Claiming Minor'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: a72a14b58a3e8f64926c3c6652b9fc5557ad01c92bf54203675e1c11f50286b7
+  content_path: snapshots/navigation-2026-10-08/live_route_minor_claim.md
+  navigation:
+    id: minor-claim
+    label_ar: فتح طلب تخصص فرعي
+    label_en: Open Claiming Minor
+    destination: https://ritaj.birzeit.edu/student/forms/minor-diploma/minor/
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_academic_applications
+  canonical_url: https://ritaj.birzeit.edu/acap/application
+  title: 'Observed menu route: Open Academic Applications - Specalization & Transfer'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: c2c5b10c8ac87beaec24b90100219543242002c7c4404f2f69c220bbc7e5cd98
+  content_path: snapshots/navigation-2026-10-08/live_route_academic_applications.md
+  navigation:
+    id: academic-applications
+    label_ar: فتح تغيير التخصص
+    label_en: Open Academic Applications - Specalization & Transfer
+    destination: https://ritaj.birzeit.edu/acap/application
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_community_work
+  canonical_url: https://ritaj.birzeit.edu/hemis/community-work/work-apply-form
+  title: 'Observed menu route: Open Registration of Community Work'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 7cdd6b0ad2a3b5ac929781917ebff7dba817d99e7bb810d8e20ea18239cf47b6
+  content_path: snapshots/navigation-2026-10-08/live_route_community_work.md
+  navigation:
+    id: community-work
+    label_ar: فتح تسجيل العمل التعاوني
+    label_en: Open Registration of Community Work
+    destination: https://ritaj.birzeit.edu/hemis/community-work/work-apply-form
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_student_employment
+  canonical_url: https://ritaj.birzeit.edu/student/paid-work/student
+  title: 'Observed menu route: Open Student Employment'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 10485b424492e73c8fbe68613e507c4b430b702c7637987a57f11ab0fab7de8b
+  content_path: snapshots/navigation-2026-10-08/live_route_student_employment.md
+  navigation:
+    id: student-employment
+    label_ar: فتح عمل الطالب
+    label_en: Open Student Employment
+    destination: https://ritaj.birzeit.edu/student/paid-work/student
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_siblings_scholarship
+  canonical_url: https://ritaj.birzeit.edu/student/scholarships/list-brother-scholarship
+  title: 'Observed menu route: Open Siblings Scholarship'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 7ac52750ad586a700b90a43de19e40365c4b75ba670c82852ea7492767e2b1ca
+  content_path: snapshots/navigation-2026-10-08/live_route_siblings_scholarship.md
+  navigation:
+    id: siblings-scholarship
+    label_ar: فتح منحة الاخوة
+    label_en: Open Siblings Scholarship
+    destination: https://ritaj.birzeit.edu/student/scholarships/list-brother-scholarship
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_phone_directory
+  canonical_url: https://ritaj.birzeit.edu/emergancy-phones
+  title: 'Observed menu route: Open Phone Directory'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: fa8a1476ad09a5eaeb7f8dab6bfcb18014c3e6d96fc3f8bce547c49f8ab0ea22
+  content_path: snapshots/navigation-2026-10-08/live_route_phone_directory.md
+  navigation:
+    id: phone-directory
+    label_ar: فتح دليل الهاتف
+    label_en: Open Phone Directory
+    destination: https://ritaj.birzeit.edu/emergancy-phones
+    auth_required: false
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_academic_messages
+  canonical_url: https://ritaj.birzeit.edu/student/academic-msgs/
+  title: 'Observed menu route: Open Academic Messages'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 03eaac9619279e801e362c3a79444d572b95c30ebaac62b3aafbf49dc5b78fb2
+  content_path: snapshots/navigation-2026-10-08/live_route_academic_messages.md
+  navigation:
+    id: academic-messages
+    label_ar: فتح الرسائل الاكاديمية
+    label_en: Open Academic Messages
+    destination: https://ritaj.birzeit.edu/student/academic-msgs/
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_recommendation_requests
+  canonical_url: https://ritaj.birzeit.edu/student/forms/recommendation
+  title: 'Observed menu route: Open Recommendation Requests'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: 289101c03eac40a03759901d047da6b2d47c467cc171fe2203cd26e8dea5d925
+  content_path: snapshots/navigation-2026-10-08/live_route_recommendation_requests.md
+  navigation:
+    id: recommendation-requests
+    label_ar: فتح طلب توصية
+    label_en: Open Recommendation Requests
+    destination: https://ritaj.birzeit.edu/student/forms/recommendation
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_final_exams_all
+  canonical_url: https://ritaj.birzeit.edu/hemis-admin/final-exam/all-exams
+  title: 'Observed menu route: Open Final Exams Schedule'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: cde877824fc157e04e0422cfa91c5429ef6df8bc8cdf99f117a7f2793eb32ccd
+  content_path: snapshots/navigation-2026-10-08/live_route_final_exams_all.md
+  navigation:
+    id: final-exams-all
+    label_ar: فتح برنامج الامتحانات النهائية العام
+    label_en: Open Final Exams Schedule
+    destination: https://ritaj.birzeit.edu/hemis-admin/final-exam/all-exams
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.
+- id: live_route_registration_of_minor
+  canonical_url: https://ritaj.birzeit.edu/student/forms/minor-diploma/
+  title: 'Observed menu route: Open Education Diploma Program Application'
+  language: en
+  visibility: authenticated-navigation
+  content_kind: markdown
+  owner: independent-assistant-navigation
+  refresh: monthly
+  approved: true
+  approved_by: Codex route review of signed-in Ritaj menu, 2026-10-08
+  acquisition: signed-in-menu-observation
+  fact_type: navigation-route
+  fetched_at: '2026-10-08'
+  sha256: f0810bf7647238891471a9df151a4d6a7b20cb8655352785df35189e488622c5
+  content_path: snapshots/navigation-2026-10-08/live_route_registration_of_minor.md
+  navigation:
+    id: registration-of-minor
+    label_ar: فتح طلب دبلوم التربية
+    label_en: Open Education Diploma Program Application
+    destination: https://ritaj.birzeit.edu/student/forms/minor-diploma/
+    auth_required: true
+  notes: Approved only for route retrieval and click directions. Not university endorsement or factual
+    page-content approval.

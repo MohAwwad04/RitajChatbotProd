@@ -564,12 +564,21 @@ def test_production_refuses_to_start_without_admin_auth_or_allowlist(monkeypatch
     monkeypatch.setattr(settings, "cors_origins", [])
     monkeypatch.setattr(settings, "extension_id", "")
     monkeypatch.setattr(settings, "llm_api_key", "ollama")
+    monkeypatch.setattr(settings, "llm_base_url", "https://external-model.example/v1")
 
     problems = config.check_production_config()
     joined = " ".join(problems)
     assert "admin authentication" in joined
     assert "CORS_ORIGINS" in joined
     assert "LLM_API_KEY" in joined
+    assert "LLM_BASE_URL" in joined
+
+
+def test_production_rejects_external_llm_even_with_a_key(monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "llm_base_url", "https://external-model.example/v1")
+    monkeypatch.setattr(settings, "llm_api_key", "real-key")
+    assert any("LLM_BASE_URL" in problem for problem in config.check_production_config())
 
 
 def test_development_has_no_production_requirements(monkeypatch):

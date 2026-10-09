@@ -1,6 +1,6 @@
-// Ritaj Assistant side panel — a thin client over the hosted RAG backend.
+// Ritaj Assistant toolbar popup — a thin client over the RAG backend.
 //
-// The server is stateless: this panel owns the conversation, persists it in
+// The server is stateless: this popup owns the conversation, persists it in
 // chrome.storage.local (bounded — see TURN_CAP/BYTE_CAP), and replays the prior
 // turns with every message so follow-ups resolve.
 //
@@ -25,7 +25,7 @@ const STRINGS = {
     placeholder: 'Ask about Ritaj…',
     welcome:
       'Hi! I’m an independent, student-built Ritaj assistant — not an official Birzeit service. ' +
-      'Ask about registration, the academic calendar, or how to find something on Ritaj.',
+      'Ask where to find a page on Ritaj, and I’ll show the clicks and an Open button.',
     disclaimer:
       'Independent project — not an official Birzeit service. Confirm anything important on the linked Ritaj page.',
     error: 'Could not reach the assistant. Please check your connection and try again.',
@@ -35,8 +35,9 @@ const STRINGS = {
     stale: 'may be out of date',
     corpusUnverifiedTitle: 'Answers come from unverified sources',
     corpusUnverified:
-      'This assistant is currently answering from material that was NOT taken from ritaj.birzeit.edu and has not been checked by the university. Some of it contains placeholder text. Treat every answer as a starting point and confirm it on the linked Ritaj page.',
+      'This local draft corpus includes unverified and placeholder material. Factual answers are for testing only; confirm them on Ritaj.',
     finderTitle: 'Find a Ritaj page',
+    finderSearch: 'Search pages…',
     finderNote: 'Opens in a new tab',
     finderEmpty:
       'No Ritaj destinations have been approved yet. Each one has to be confirmed by a person before this assistant will open it.',
@@ -45,7 +46,7 @@ const STRINGS = {
     chatDegraded: 'Chat unavailable',
     chatOffline: 'Offline',
     chatDegradedNote:
-      'Factual answers are unavailable right now. The page finder above still works.',
+      'Chat is unavailable right now. The page finder above still works.',
     openFailed: 'Could not open that tab. Try again.',
     requestId: 'Reference',
     stopped: 'Stopped.',
@@ -59,7 +60,7 @@ const STRINGS = {
       NOT_READY: 'The assistant is temporarily unavailable. Try again shortly.',
       // Distinct from NOT_READY on purpose: retrying cannot help, so the message
       // must not suggest it, and it names what does still work.
-      NO_CORPUS: 'Factual answers are switched off: no approved Ritaj sources have been published yet. The page finder above still works.',
+      NO_CORPUS: 'The reviewed route index is unavailable. The page finder above still works.',
       RATE_LIMITED: 'You’re sending messages too quickly. Wait a moment and try again.',
       LLM_BUDGET_EXHAUSTED:
         'The assistant has reached today’s usage limit. Try again tomorrow, or use the linked Ritaj page directly.',
@@ -81,7 +82,7 @@ const STRINGS = {
     },
     suggestions: [
       'How do I register for courses?',
-      'When does the semester start?',
+      'Where is the academic calendar?',
       'Where do I find my schedule on Ritaj?',
     ],
   },
@@ -92,7 +93,7 @@ const STRINGS = {
     placeholder: 'اسأل عن ريتاج…',
     welcome:
       'أهلاً! أنا مساعد ريتاج مستقل من إعداد طلبة — ولست خدمة رسمية من جامعة بيرزيت. ' +
-      'اسألني عن التسجيل أو التقويم الأكاديمي أو كيفية الوصول إلى صفحة في ريتاج.',
+      'اسألني أين تجد صفحة في ريتاج؛ سأعرض لك خطوات الوصول وزر الفتح.',
     disclaimer:
       'مشروع مستقل — ليس خدمة رسمية من جامعة بيرزيت. تأكّد من أي معلومة مهمة على صفحة ريتاج المرتبطة.',
     error: 'تعذّر الوصول إلى المساعد. تحقّق من اتصالك وحاول مرة أخرى.',
@@ -102,8 +103,9 @@ const STRINGS = {
     stale: 'قد تكون غير محدّثة',
     corpusUnverifiedTitle: 'الإجابات مبنية على مصادر غير موثّقة',
     corpusUnverified:
-      'يعتمد المساعد حالياً على مواد لم تُؤخذ من ritaj.birzeit.edu ولم تتحقق منها الجامعة، وبعضها يحتوي على نصوص مؤقتة. اعتبر كل إجابة نقطة بداية وتأكّد منها على صفحة ريتاج المرتبطة.',
+      'تضم مجموعة المصادر المحلية مواد غير موثّقة ونصوصاً مؤقتة. الإجابات المبنية عليها للاختبار فقط؛ تأكّد منها في ريتاج.',
     finderTitle: 'ابحث عن صفحة في ريتاج',
+    finderSearch: 'ابحث عن صفحة…',
     finderNote: 'تُفتح في تبويب جديد',
     finderEmpty:
       'لم تتم الموافقة على أي صفحة في ريتاج بعد. يجب أن يؤكّد شخص كل صفحة قبل أن يفتحها المساعد.',
@@ -112,7 +114,7 @@ const STRINGS = {
     chatDegraded: 'الدردشة غير متاحة',
     chatOffline: 'غير متصل',
     chatDegradedNote:
-      'الإجابات المبنية على المصادر غير متاحة حالياً. لا يزال البحث عن الصفحات أعلاه يعمل.',
+      'الدردشة غير متاحة حالياً. لا يزال البحث عن الصفحات أعلاه يعمل.',
     openFailed: 'تعذّر فتح التبويب. حاول مرة أخرى.',
     requestId: 'الرقم المرجعي',
     stopped: 'تم الإيقاف.',
@@ -124,7 +126,7 @@ const STRINGS = {
     codes: {
       INITIALIZING: 'المساعد قيد التشغيل. حاول بعد لحظات.',
       NOT_READY: 'المساعد غير متاح مؤقتاً. حاول بعد قليل.',
-      NO_CORPUS: 'الإجابات المبنية على المصادر متوقفة: لم تُنشر بعد أي مصادر معتمدة من ريتاج. لا يزال البحث عن الصفحات أعلاه يعمل.',
+      NO_CORPUS: 'فهرس المسارات التي تمت مراجعتها غير متاح حالياً. لا يزال البحث عن الصفحات أعلاه يعمل.',
       RATE_LIMITED: 'ترسل رسائل بسرعة كبيرة. انتظر لحظة ثم حاول مجدداً.',
       LLM_BUDGET_EXHAUSTED: 'بلغ المساعد حد الاستخدام اليومي. حاول غداً أو افتح صفحة ريتاج مباشرة.',
       LLM_UNAVAILABLE: 'خدمة الإجابة غير متاحة حالياً. حاول بعد قليل.',
@@ -141,7 +143,7 @@ const STRINGS = {
     },
     suggestions: [
       'كيف أسجّل المساقات؟',
-      'متى يبدأ الفصل الدراسي؟',
+      'أين أجد التقويم الأكاديمي؟',
       'أين أجد جدولي في ريتاج؟',
     ],
   },
@@ -255,6 +257,7 @@ function applyLang() {
   $('title').textContent = s.title
   $('subtitle').textContent = s.subtitle
   $('input').placeholder = s.placeholder
+  $('finder-search').placeholder = s.finderSearch
   $('disclaimer-text').textContent = s.disclaimer
   $('lang-toggle').textContent = lang === 'ar' ? 'EN' : 'ع'
   renderFinder()
@@ -379,7 +382,16 @@ function renderLinks(container, links) {
  * could do with a disabled "open" button.
  */
 function renderNavigation(container, rawAction) {
-  const action = validateAction(rawAction)
+  const reviewed = knownActions.find((item) =>
+    item.id === rawAction?.id && item.url === rawAction?.url
+  )
+  const action = reviewed && validateAction({
+    id: reviewed.id,
+    url: reviewed.url,
+    label: lang === 'ar' ? reviewed.label_ar : reviewed.label_en,
+    auth_required: reviewed.auth_required,
+    requires_confirmation: true,
+  })
   if (!action) return
 
   const box = document.createElement('div')
@@ -436,7 +448,11 @@ function renderFinder() {
   }
 
   $('finder-note').textContent = s.finderNote
-  for (const action of knownActions) {
+  const query = $('finder-search').value.trim().toLocaleLowerCase()
+  for (const action of knownActions.filter((item) =>
+    !query || `${item.label_en} ${item.label_ar} ${item.intents_en?.join(' ') || ''} ${item.intents_ar?.join(' ') || ''}`
+      .toLocaleLowerCase().includes(query)
+  )) {
     const label = lang === 'ar' ? action.label_ar : action.label_en
     if (!label) continue
 
@@ -631,6 +647,17 @@ function renderSuggestions() {
   }
 }
 
+function localDirections(action) {
+  const path = lang === 'ar' ? action.path_ar : action.path_en
+  if (!Array.isArray(path) || !path.length || path.length > 4 ||
+      path.some((part) => typeof part !== 'string' || !part.trim() || part.length > 80)) {
+    return lang === 'ar' ? 'افتح الصفحة من الزر أدناه.' : 'Open the page with the button below.'
+  }
+  return lang === 'ar'
+    ? `في ريتاج: ${path.map((part) => `اضغط «${part}»`).join('، ثم ')}.`
+    : `In Ritaj, ${path.map((part) => `click "${part}"`).join(', then ')}.`
+}
+
 // --- Streaming client (SSE over fetch) -------------------------------------------
 async function streamChat(message, history, callbacks, signal) {
   const response = await fetch(`${BASE_URL}/v2/chat/stream`, {
@@ -742,6 +769,29 @@ async function send(preset) {
     showStatus(S().tooLong.replace('{max}', String(MAX_MESSAGE_CHARS)))
     return
   }
+  const local = resolveLocally(message, knownActions)
+  if (local) {
+    const navigation = {
+      id: local.id, label: lang === 'ar' ? local.label_ar : local.label_en,
+      url: local.url, auth_required: local.auth_required,
+      requires_confirmation: true,
+    }
+    if (validateAction(navigation)) {
+      input.value = ''
+      if (!turns.length) $('suggestions').innerHTML = ''
+      if (thread().querySelector('.welcome')) thread().innerHTML = ''
+      turns.push({ role: 'user', content: message })
+      addBubble('user', message)
+      const content = localDirections(local)
+      const turn = { role: 'assistant', content, navigation }
+      turns.push(turn)
+      addBubble('assistant', content, turn)
+      saveState()
+      announce(S().answered)
+      input.focus()
+      return
+    }
+  }
   if (!navigator.onLine) {
     showStatus(S().offline)
     return
@@ -810,8 +860,12 @@ async function send(preset) {
         if (bubble) renderLinks(bubble, links)
       },
       onNavigation: (action) => {
-        turn.navigation = action
-        if (bubble) renderNavigation(bubble, action)
+        const reviewed = knownActions.find((item) =>
+          item.id === action?.id && item.url === action?.url
+        )
+        if (!reviewed) return
+        turn.navigation = { id: reviewed.id, url: reviewed.url }
+        if (bubble) renderNavigation(bubble, turn.navigation)
       },
       onError: (code, message) => {
         showStatus(messageForCode(code, message))
@@ -869,6 +923,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('offline', () => setServicePill('offline'))
 
   const input = $('input')
+  $('finder-search').addEventListener('input', renderFinder)
   input.addEventListener('input', () => {
     $('send').disabled = !input.value.trim() || busy
   })

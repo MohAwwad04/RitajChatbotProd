@@ -5,6 +5,7 @@ directly. Switching from local Ollama to the GPU vLLM server is a .env change.
 """
 
 import os
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -35,7 +36,7 @@ class Settings:
     # for the pilot — see HANDBOOK.md §9 (ADR-001))
     llm_base_url: str = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1")
     llm_api_key: str = os.getenv("LLM_API_KEY", "ollama")
-    llm_model: str = os.getenv("LLM_MODEL", "gemma4:e4b")
+    llm_model: str = os.getenv("LLM_MODEL", "qwen3:4b-instruct")
 
     # Embeddings (multilingual; must handle Arabic well)
     embed_model: str = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-large")
@@ -232,7 +233,8 @@ class Settings:
     #
     # Anyone turning this back to `aggregate` must update both documents in the
     # same change; the gate fails in that direction too.
-    chat_log_mode: str = os.getenv("CHAT_LOG_MODE", "full").strip().lower()
+    chat_log_mode: str = os.getenv("CHAT_LOG_MODE", "aggregate").strip().lower()
+    navigation_only: bool = _flag("NAVIGATION_ONLY", False)
     chat_log_retention_days: int = int(os.getenv("CHAT_LOG_RETENTION_DAYS", "7"))
 
 
@@ -241,6 +243,15 @@ settings = Settings()
 
 def production() -> bool:
     return settings.environment == "production"
+
+
+def local_llm_endpoint() -> bool:
+    """A loopback model needs no external provider credential."""
+    try:
+        parsed = urlsplit(settings.llm_base_url)
+    except ValueError:
+        return False
+    return parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
 
 
 def allowed_origins() -> list[str]:
@@ -280,13 +291,17 @@ def check_production_config() -> list[str]:
         problems.append("CORS_ORIGINS / EXTENSION_ID are empty (no origin may call the API)")
     if "*" in allowed_origins():
         problems.append("CORS_ORIGINS contains '*' — not permitted in production")
-    if not settings.llm_api_key or settings.llm_api_key == "ollama":
-        problems.append("LLM_API_KEY is unset or still the Ollama placeholder")
+    if not local_llm_endpoint() and (not settings.llm_api_key or settings.llm_api_key == "ollama"):
+        problems.append("LLM_API_KEY is unset for a hosted model endpoint")
+    if not local_llm_endpoint():
+        problems.append("LLM_BASE_URL must use loopback Ollama in production")
     if not settings.require_verified_corpus:
         problems.append(
             "REQUIRE_VERIFIED_CORPUS is off — a production deployment may not "
             "answer from a corpus that failed the Ritaj-only source policy"
         )
+    if not settings.navigation_only:
+        problems.append("NAVIGATION_ONLY must be on for this navigation assistant in production")
     if settings.chat_log_mode not in {"aggregate", "full"}:
         problems.append(f"CHAT_LOG_MODE must be 'aggregate' or 'full', got {settings.chat_log_mode!r}")
     problems.extend(qdrant_problems())

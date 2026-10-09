@@ -7,6 +7,7 @@ could happen again.
 """
 
 import textwrap
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -111,6 +112,15 @@ def test_hash_mismatch_blocks_indexing(tmp_path, monkeypatch):
 def test_matching_hash_passes(tmp_path, monkeypatch):
     source, _ = sp.parse(_approved_with_content(tmp_path, monkeypatch))
     assert sp.validate(source) == []
+
+
+def test_approved_snapshot_cannot_escape_snapshot_directory(tmp_path, monkeypatch):
+    record = _approved_with_content(tmp_path, monkeypatch)
+    private = tmp_path / "private.txt"
+    private.write_text("Private text", encoding="utf-8")
+    record.update(content_path="../private.txt", sha256=sp.sha256_text("Private text"))
+    source, _ = sp.parse(record)
+    assert any(p.field == "content_path" and p.fatal for p in sp.validate(source))
 
 
 def test_personal_data_in_a_source_is_flagged(tmp_path, monkeypatch):
@@ -245,20 +255,36 @@ def test_unapproved_records_never_reach_the_approved_set(tmp_path, monkeypatch):
     assert report.ok is True  # a review queue is a valid state, not a failure
 
 
-def test_shipped_manifest_is_valid_and_has_no_approved_records():
-    """The repository's own manifest: valid, and honest that it is empty.
-
-    If this ever fails with approved records present, that is the good failure —
-    someone completed acquisition, and this assertion should be updated to check
-    that those records are Ritaj-hosted and hash-clean.
-    """
+def test_shipped_manifest_approves_only_scoped_navigation_evidence():
+    """A signed-in menu observation may select a route, never establish facts."""
     report = sp.load_and_validate()
     assert report.ok, report.summary()
-    assert report.approved == [], (
-        "approved sources appeared — confirm authorization and update this test"
-    )
+    assert len(report.approved) == 27
+    assert all(source.fact_type == "navigation-route" for source in report.approved)
+    assert all(source.visibility == "authenticated-navigation" for source in report.approved)
     for source in report.sources:
         assert sp.check_url(source.canonical_url) is None
+
+
+def test_signed_in_route_approval_cannot_be_reused_for_page_facts():
+    route = next(source for source in sp.load_and_validate().approved
+                 if source.id == "live_route_site_map")
+    assert sp.validate(route) == []
+    assert any(p.fatal for p in sp.validate(replace(route, fact_type="prose")))
+    assert any(p.fatal for p in sp.validate(replace(route, canonical_url="https://ritaj.birzeit.edu/other")))
+
+
+def test_signed_in_route_note_cannot_hide_a_factual_claim(tmp_path, monkeypatch):
+    route = next(source for source in sp.load_and_validate().approved
+                 if source.id == "live_route_site_map")
+    text = route.text() + "\nTuition is 100 NIS.\n"
+    snapshot = tmp_path / route.content_path
+    snapshot.parent.mkdir(parents=True)
+    snapshot.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(sp, "DATA_DIR", tmp_path)
+    changed = replace(route, sha256=sp.sha256_text(text))
+    assert any("constrained navigation-only template" in p.message
+               for p in sp.validate(changed))
 
 
 # --- QA remediation, Phase 1: provenance and placeholder rules ---------------
@@ -313,7 +339,7 @@ def test_an_unauthorized_acquisition_path_is_refused(tmp_path, monkeypatch, meth
     assert any(p.field == "acquisition" and p.fatal for p in sp.validate(source))
 
 
-@pytest.mark.parametrize("method", sorted(sp.ACQUISITION_METHODS))
+@pytest.mark.parametrize("method", sorted(set(sp.ACQUISITION_METHODS) - {"signed-in-menu-observation"}))
 def test_an_authorized_acquisition_path_passes(tmp_path, monkeypatch, method):
     record = _approved_with_content(tmp_path, monkeypatch, acquisition=method)
     source, _ = sp.parse(record)

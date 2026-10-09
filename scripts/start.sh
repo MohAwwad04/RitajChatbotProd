@@ -37,21 +37,23 @@ else
   export QDRANT_PATH="${QDRANT_PATH:-/tmp/qdrant}"
 fi
 
-# Only wait when pointing at a separate Qdrant server. Bounded, and never fatal:
-# readiness reports the failure, rather than the entrypoint dying before the
-# port is bound.
-case "${QDRANT_URL:-}" in
-  http*)
-    echo "Waiting for Qdrant at ${QDRANT_URL} ..."
-    for _ in $(seq 1 15); do
-      if curl -sf "${QDRANT_URL}/readyz" >/dev/null 2>&1; then
-        echo "Qdrant is ready."
-        break
-      fi
-      sleep 2
-    done
-    ;;
-esac
+# Bind the web port immediately. The background readiness probe checks remote
+# Qdrant; a hosting platform must not wait on a cloud /readyz endpoint that can
+# hang or require authentication before it sees /live.
+
+# Answer model runs in this container and listens only on loopback. The model
+# was baked during the image build; startup must not download anything.
+ollama serve >/tmp/ollama-runtime.log 2>&1 &
+for _ in $(seq 1 20); do
+  if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+  echo "Local Ollama failed to start" >&2
+  exit 1
+fi
 
 # One worker. Each worker loads its own copy of the embedder (~2 GB) and the
 # reranker; two workers on a 2 vCPU / 16 GB Space means two model copies

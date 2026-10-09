@@ -21,15 +21,42 @@ const ALLOWED_PROTOCOL = 'https:'
 // Kept in sync by scripts/check_extension.py, which fails the build on drift.
 const ALLOWED_PATHS = new Set([
   '/',
-  '/reg',
   '/academic-calendar',
-  '/hemis/courses',
+  '/acap/application',
+  '/be1/academic/exam-reservations/all-hour-exams',
+  '/be1/en/student/registration-e-documents/list-rfc-requests',
+  '/be1/financial/student-aid/list-student-applications',
   '/bzu-msgs/boards',
+  '/emergancy-phones',
+  '/hemis-admin/final-exam/all-exams',
+  '/hemis/bu/hierarchy',
+  '/hemis/common/password-update',
+  '/hemis/community-work/work-apply-form',
+  '/library/user-docs-status',
+  '/person-maintained/contact-info',
+  '/reg',
+  '/site-map',
+  '/student/academic-msgs',
+  '/student/fin-balance',
+  '/student/final-schedule',
+  '/student/forms/minor-diploma',
+  '/student/forms/minor-diploma/minor',
+  '/student/forms/recommendation',
+  '/student/marks/grades-sheet',
+  '/student/marks/term-summary',
+  '/student/paid-work/student',
+  '/student/plan',
+  '/student/plan/advisory-sheet',
+  '/student/schedule',
+  '/student/scholarships/list-brother-scholarship',
+  '/student/withdraw',
+  '/suggestions',
+  '/users',
   '/users/recover-pwd',
 ])
 
 const SAFE_QUERY_KEYS = {
-  '/hemis/courses': new Set(['term']),
+  '/hemis/bu/hierarchy': new Set(['mode']),
 }
 
 /**
@@ -88,6 +115,12 @@ export function destinationProblem(rawUrl) {
   const safeKeys = SAFE_QUERY_KEYS[path] ?? new Set()
   for (const key of url.searchParams.keys()) {
     if (!safeKeys.has(key)) return `query parameter ${key} is not permitted`
+  }
+  // Course Browser is one specific mode of this generic Ritaj endpoint.
+  // A backend response must not switch it to another mode.
+  if (path === '/hemis/bu/hierarchy' &&
+      (url.searchParams.getAll('mode').length !== 1 || url.searchParams.get('mode') !== 'CB')) {
+    return 'fixed query mismatch'
   }
 
   return null

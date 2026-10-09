@@ -7,7 +7,7 @@ in their shell. Generated state lives under `.local/`, which is gitignored.
 
 Commands:
     setup       create .env when absent, build the dev database and extension
-    rebuild     re-index data/quarantine and publish a local dev artifact
+    rebuild     re-index data/local_observed and publish a local dev artifact
     status      show the local artifact and Qdrant point count
     export      write a portable database ZIP (no secrets or chat logs)
     import      restore a database ZIP; --replace keeps a recoverable backup
@@ -39,6 +39,7 @@ LOCAL_EXTENSION = LOCAL / "chrome-extension"
 ENV_TEMPLATE = ROOT / ".env.collaborator.example"
 ENV_FILE = ROOT / ".env"
 COLLECTION = "ritaj"
+OBSERVED = ROOT / "data" / "local_observed"
 
 
 def local_env() -> dict[str, str]:
@@ -46,6 +47,8 @@ def local_env() -> dict[str, str]:
     env = os.environ.copy()
     env.update({
         "ENVIRONMENT": "development",
+        "NAVIGATION_ONLY": "1",
+        "LOCAL_DEV_SOURCE_DIR": str(OBSERVED),
         "QDRANT_MODE": "embedded",
         "QDRANT_PATH": str(QDRANT),
         "QDRANT_URL": "",
@@ -79,13 +82,14 @@ def _ensure_env() -> None:
 def rebuild() -> None:
     LOCAL.mkdir(parents=True, exist_ok=True)
     reason = (
-        "local collaborator database built from data/quarantine; development "
+        "local collaborator database built from data/local_observed; development "
         "and evaluation only — not approved university content"
     )
     _run([
         sys.executable,
         str(ROOT / "scripts" / "build_index.py"),
         "--dev",
+        "--dev-dir", str(OBSERVED),
         "--publish",
         "--unverified",
         reason,
@@ -171,7 +175,7 @@ def export_database(output: Path) -> None:
         "collection": COLLECTION,
         "corpus_version": _read_pointer(),
         "verified": False,
-        "warning": "Development corpus only; sources are unapproved and may contain placeholders.",
+        "warning": "Development corpus only; observed route notes are unapproved.",
         "files": {arc: _sha256(path) for path, arc in files},
     }
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as zf:

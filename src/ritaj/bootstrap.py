@@ -23,7 +23,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import corpus, readiness, vectorstore
+from . import config, corpus, readiness, vectorstore
 from .config import settings
 
 log = logging.getLogger("ritaj.bootstrap")
@@ -158,9 +158,7 @@ def _check_llm_config() -> dict:
     provider secret missing, which otherwise looks fine until the first question.
     """
     configured = bool(settings.llm_base_url and settings.llm_model)
-    hosted = not any(
-        h in settings.llm_base_url for h in ("localhost", "127.0.0.1", "0.0.0.0")
-    )
+    hosted = not config.local_llm_endpoint()
     if hosted and not settings.llm_api_key:
         raise RuntimeError("LLM_API_KEY is not set for a hosted LLM endpoint")
     if not configured:

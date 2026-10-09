@@ -1,6 +1,6 @@
 # Privacy policy — Ritaj Assistant
 
-**Last updated:** 4 August 2026
+**Last updated:** 9 October 2026
 **Applies to:** the Ritaj Assistant Chrome extension and the web version at
 `mohawwad04-ritaj-rag.hf.space`.
 
@@ -36,15 +36,10 @@ The web version sends the same fields with a different client label.
 
 ## 2. Who processes your message
 
-To compose an answer, your message and the retrieved Ritaj document excerpts are
-sent to **Cloudflare Workers AI**, which runs the Google Gemma 4 language model.
-Cloudflare receives the conversation content and nothing that identifies you —
-no name, no student id, no session id, and no IP address from us.
-
-Cloudflare's handling of that data is governed by their terms, not ours.
-
-*(An earlier version of this policy named Groq. The provider changed; this
-document is the current one.)*
+To compose an answer, your message and reviewed Ritaj route notes are
+processed by **Ollama** running Qwen3 4B Instruct on the same server as this
+assistant. The question and retrieved excerpts stay on that server for inference;
+they are not sent to an external model provider.
 
 ## 3. What is stored on your device
 
@@ -54,57 +49,20 @@ on your computer. It never syncs to a Google account, and we cannot read it.
 It is capped at 40 turns or roughly 120 KB, whichever comes first; older turns
 are dropped past that.
 
-**Delete it at any time** with the 🗑 button in the panel, or by removing the
+**Delete it at any time** with the 🗑 button in the popup, or by removing the
 extension. That erases it immediately and completely.
 
 ## 4. What is stored on our server
 
-> **During this pilot, the text of your questions and the assistant's answers is
-> stored on our server for 7 days.** This changed on 25 August 2026. An earlier
-> version of this policy said the text was not stored; that is no longer true,
-> and this section says what is true now.
+**Aggregate operational records only** are retained for 7 days. The text of
+your questions and answers is not stored in the chat log.
 
-Each interaction is recorded as:
-
-- when a request happened, and how long it took;
-- whether the answer was grounded, repaired, refused or abstained;
-- which approved Ritaj documents were used;
-- an error code if something failed;
-- the random session id and the client label;
-- **the text of your question and of the answer**.
-
-**Identifiers are masked before anything is written.** Student and national id
-numbers, email addresses and phone numbers are replaced with a marker,
-automatically, on the way in — so a message like "my id is 1191234" is stored
-with that number already removed. Masking is applied by pattern and is not
-perfect: please do not type anything into the chat that you would not want a
-maintainer to read.
-
-Server logs also record a coarsened form of your IP address (e.g. `192.0.x.x`)
-for abuse control and rate limiting, plus a random per-request id.
-
-**Everything above is deleted after 7 days.** Deletion is enforced both when the
-log is read and when it is written to, so an expired record stops being visible
-and then stops existing.
-
-### Who can see it
-
-Only the project maintainers, through an operator console that requires a login.
-It is not public, it is not shared with Birzeit University, it is not sold, and
-it is not used to train any model.
-
-### Why it is stored at all
-
-To see which questions the assistant answers badly. This is a student project
-with a small pilot, and the alternative is guessing. When the pilot ends, this
-returns to aggregate-only records — counts and timings with no text.
-
-### If you would rather it were not stored
-
-Do not use the assistant during the pilot, or avoid typing anything you would not
-want read. There is currently no per-student opt-out; if you want your records
-removed sooner than 7 days, contact the maintainers with the reference number
-shown under an error, or the time you used it.
+These records include request time and duration, answer status, source ids,
+error code, random session id, client label, and question and answer lengths.
+Student ids, email addresses and phone numbers are masked before logging.
+A coarsened IP address (for example `192.0.x.x`) is used for abuse control.
+Project maintainers can access these records through a protected operator
+console. They are not sold or used to train a model.
 
 ## 5. Opening Ritaj pages
 
@@ -129,7 +87,7 @@ any form. It refuses and offers to open the relevant page instead.
 | Permission | Why it is needed |
 |---|---|
 | `storage` | keeps your conversation and language on your device |
-| `sidePanel` | shows the chat in Chrome's side panel when you click the icon |
+| Toolbar popup | opens the chat when you click the extension icon; no extra permission is needed |
 | access to `mohawwad04-ritaj-rag.hf.space` | our backend — where questions are answered |
 
 The extension does **not** request `tabs`, `activeTab`, `scripting`,
@@ -144,12 +102,10 @@ Our use of information received from Google APIs adheres to the
 including the Limited Use requirements. Specifically:
 
 - data is used **only** to provide the assistant's answering feature;
-- it is **not** sold or transferred to third parties, except to the model
-  provider in §2 for the sole purpose of composing your answer;
+- it is **not** sold or transferred to third parties for model inference;
 - it is **not** used for advertising, credit assessment, or any purpose
   unrelated to answering your question;
-- no human reads your conversations, except where you explicitly opt in to a
-  pilot.
+- project maintainers may inspect the operational records described in §4.
 
 **Browsing activity:** the extension collects none. It does not read the URL,
 title or content of any page, including Ritaj pages.
@@ -159,7 +115,7 @@ title or content of any page, including Ritaj pages.
 - We do **not** claim to be private by design, anonymous, or free of data
   collection. Sections 1–4 describe what is transferred and what is kept.
 - We do **not** claim answers are always correct. The assistant answers from a
-  limited set of approved Ritaj pages, which can be out of date.
+  limited set of reviewed Ritaj menu routes, which can change.
 - We do **not** claim to be an official Birzeit service.
 
 ## 9. Accuracy and disclaimer
@@ -170,8 +126,8 @@ linked Ritaj page is authoritative, not the answer**. The assistant does not
 give personalised academic, financial or legal advice, and no decision with
 academic or financial consequences should rest on it alone.
 
-Answers show which page each fact came from and when that page was captured. If
-a source is past its refresh window, the answer says so.
+Navigation answers give the reviewed click path and a button for the destination.
+They do not state account facts, fees, rules, or deadlines from the route notes.
 
 ## 10. Children
 
@@ -188,14 +144,14 @@ extension listing before the change ships.
 Questions, corrections, or a request to delete data:
 **ritaj.assistant.project@gmail.com**
 
-To delete everything held about you on your device, press 🗑 in the panel. There
+To delete everything held about you on your device, press 🗑 in the popup. There
 is no server-side account to delete, because we do not create one.
 
 ---
 
 # سياسة الخصوصية — مساعد ريتاج
 
-**آخر تحديث:** 4 آب 2026
+**آخر تحديث:** 9 تشرين الأول 2026
 
 مساعد ريتاج **مشروع طلابي مستقل**، وليس منتجاً رسمياً لجامعة بيرزيت ولا معتمداً
 منها.
@@ -212,18 +168,15 @@ is no server-side account to delete, because we do not create one.
 
 ## 2. من يعالج رسالتك
 
-لصياغة الإجابة تُرسَل رسالتك ومقاطع من صفحات ريتاج المعتمدة إلى **Cloudflare
-Workers AI** الذي يشغّل نموذج Google Gemma 4. يتلقى Cloudflare محتوى المحادثة فقط،
-دون أي معرّف لك — لا اسم ولا رقم جامعي ولا معرّف جلسة ولا عنوان IP من طرفنا.
-
-*(كانت نسخة سابقة من هذه السياسة تذكر Groq؛ تغيّر المزوّد، وهذه هي النسخة الحالية.)*
+لصياغة الإجابة تُرسَل رسالتك وملاحظات المسارات التي تمت مراجعتها إلى **Ollama** الذي يشغّل نموذج Qwen3 4B Instruct على خادم المساعد نفسه. يبقى السؤال
+والمقاطع المسترجعة على الخادم أثناء صياغة الإجابة، ولا تُرسل إلى مزوّد خارجي للنموذج.
 
 ## 3. ما يُخزَّن على جهازك
 
 تُحفظ محادثتك وتفضيل اللغة في `chrome.storage.local` على جهازك فقط، ولا تُزامَن مع
 حساب Google، ولا يمكننا قراءتها. الحد الأقصى 40 مداخلة أو نحو 120 كيلوبايت.
 
-**يمكنك حذفها في أي وقت** بزر 🗑 في اللوحة أو بإزالة الإضافة.
+**يمكنك حذفها في أي وقت** بزر 🗑 في النافذة المنبثقة أو بإزالة الإضافة.
 
 ## 4. ما يُخزَّن على خادمنا
 
@@ -233,7 +186,7 @@ Workers AI** الذي يشغّل نموذج Google Gemma 4. يتلقى Cloudflar
 
 تُسجَّل صيغة مبهمة من عنوان IP (مثل `192.0.x.x`) لمنع إساءة الاستخدام. وتُخفى
 المعرّفات مثل الأرقام الجامعية والبريد الإلكتروني والهواتف قبل أي كتابة. وتُحذف
-السجلات بعد **30 يوماً**.
+السجلات بعد **7 أيام**.
 
 ## 5. فتح صفحات ريتاج
 
@@ -252,8 +205,9 @@ Workers AI** الذي يشغّل نموذج Google Gemma 4. يتلقى Cloudflar
 
 ## 6. الصلاحيات
 
-`storage` لحفظ المحادثة على جهازك، و`sidePanel` لعرض المحادثة في اللوحة الجانبية،
-والوصول إلى `mohawwad04-ritaj-rag.hf.space` وهو خادمنا.
+`storage` لحفظ المحادثة على جهازك. تظهر المحادثة في نافذة منبثقة (popup) عند الضغط
+على أيقونة الإضافة دون صلاحية إضافية. الوصول إلى `mohawwad04-ritaj-rag.hf.space`
+مخصّص لخادمنا.
 
 لا تطلب الإضافة `tabs` ولا `activeTab` ولا `scripting` ولا `cookies` ولا `history`
 ولا أي وصول إلى `ritaj.birzeit.edu` نفسه.

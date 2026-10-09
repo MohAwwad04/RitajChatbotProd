@@ -27,7 +27,11 @@ from datetime import date
 
 from . import source_policy
 
-_CITE = re.compile(r"\[(\d+)\]")
+# Same multi-citation pattern as grounding.py/evidence.py — [1], [12], [1، 2],
+# [1, 2, 3] — so a multi-source citation isn't read as uncited here either
+# (which would undercount citation coverage and cited_sources).
+_CITE = re.compile(r"\[\s*\d+(?:\s*[,،]\s*\d+)*\s*\]")
+_CITE_NUM = re.compile(r"\d+")
 # Dates and years the answer states as fact. Enough to tell whether an answer is
 # making date claims at all — the contradiction check only matters when it is.
 _DATE_MENTION = re.compile(
@@ -41,10 +45,11 @@ _DATE_MENTION = re.compile(
 def cited_indices(answer: str, n_passages: int) -> list[int]:
     """0-based passage indices cited in `answer`, in first-seen order."""
     seen: list[int] = []
-    for match in _CITE.finditer(answer or ""):
-        index = int(match.group(1)) - 1
-        if 0 <= index < n_passages and index not in seen:
-            seen.append(index)
+    for bracket in _CITE.finditer(answer or ""):
+        for num in _CITE_NUM.finditer(bracket.group(0)):
+            index = int(num.group(0)) - 1
+            if 0 <= index < n_passages and index not in seen:
+                seen.append(index)
     return seen
 
 

@@ -10,20 +10,9 @@
 // `browser.newContext()`. The extension id is read from the service worker's
 // URL because it changes on every run.
 //
-// ## The one thing this cannot do
+// The test opens the popup page directly from its manifest URL. Toolbar click
+// itself remains a manual browser check before release.
 //
-// Chrome's side panel cannot be opened programmatically by an extension, and
-// Playwright has no API for driving it (microsoft/playwright#26693). So the
-// literal "clicking the toolbar icon opens the panel" step stays a manual
-// check, recorded as such in HANDBOOK.md §6. What IS automated here
-// is everything behind it: that the service worker registers and sets the panel
-// behaviour, that the panel page itself loads and works at real widths, that the
-// destination validator rejects hostile payloads in the browser (not just in
-// Node), and that the extension talks to no host but its configured backend.
-//
-// Playwright comes from the web-qa skill's node_modules — the repository does
-// not add a browser-automation dependency for one script.
-
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -132,81 +121,15 @@ async function main() {
 
     const extensionId = new URL(worker.url()).host
 
-    await check('the side panel API the icon click depends on is present', async () => {
-      const missing = await worker.evaluate(() => {
-        const need = ['setPanelBehavior', 'getPanelBehavior', 'setOptions', 'getOptions', 'open']
-        return need.filter((fn) => typeof chrome.sidePanel?.[fn] !== 'function')
-      })
-      assert.deepEqual(missing, [], `sidePanel API incomplete: ${missing}`)
+    await check('the toolbar action is a popup with minimal permissions', async () => {
+      const manifest = await worker.evaluate(() => chrome.runtime.getManifest())
+      assert.equal(manifest.action?.default_popup, 'sidepanel.html')
+      assert.ok(manifest.permissions.includes('storage'))
+      assert.ok(!manifest.permissions.includes('sidePanel'))
+      assert.equal(manifest.side_panel, undefined)
     })
 
-    await check('the panel is scoped to one tab, not the whole window', async () => {
-      // Read back from CHROME, not from our own source. `side_panel.default_path`
-      // in the manifest enables the panel for every tab, so opening it once put
-      // a study assistant next to the student's email until they closed it by
-      // hand. Both halves of the fix are asserted here because either one alone
-      // is useless:
-      //
-      //   openPanelOnActionClick: false  — otherwise Chrome opens the panel
-      //     itself from the GLOBAL options and action.onClicked never fires, so
-      //     nothing ever gets the chance to scope it to a tab;
-      //   global options enabled: false  — otherwise every tab shows it anyway.
-      //
-      // Polled: onInstalled fires asynchronously, and asserting immediately
-      // after the worker appears is a race that fails perhaps one run in ten.
-      const state = await worker.evaluate(async () => {
-        for (let attempt = 0; attempt < 40; attempt += 1) {
-          const behavior = await chrome.sidePanel.getPanelBehavior()
-          const global = await chrome.sidePanel.getOptions({})
-          if (behavior.openPanelOnActionClick === false && global.enabled === false) {
-            return { behavior, global }
-          }
-          await new Promise((r) => setTimeout(r, 50))
-        }
-        return {
-          behavior: await chrome.sidePanel.getPanelBehavior(),
-          global: await chrome.sidePanel.getOptions({}),
-        }
-      })
-      assert.equal(state.behavior.openPanelOnActionClick, false,
-        'Chrome would open the panel itself, from the window-wide options')
-      assert.equal(state.global.enabled, false,
-        'the panel is still enabled for every tab in the window')
-    })
-
-    await check('the toolbar click is handled by the extension', async () => {
-      // With openPanelOnActionClick off, this listener is the ONLY thing that
-      // opens the panel. If it is missing the button does nothing at all.
-      assert.ok(await worker.evaluate(() => chrome.action.onClicked.hasListeners()),
-        'no action.onClicked listener — the toolbar button would be inert')
-    })
-
-    await check('enabling the panel for one tab leaves the window default off', async () => {
-      // The mechanism the click handler uses, exercised against real tabs.
-      const result = await worker.evaluate(async () => {
-        // No url filter, so this needs no "tabs" permission.
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-        if (!tab?.id) return { error: 'no active tab' }
-        await chrome.sidePanel.setOptions({
-          tabId: tab.id, path: 'sidepanel.html', enabled: true,
-        })
-        const forTab = await chrome.sidePanel.getOptions({ tabId: tab.id })
-        const global = await chrome.sidePanel.getOptions({})
-        const other = await chrome.tabs.create({ url: 'about:blank', active: false })
-        const forOther = await chrome.sidePanel.getOptions({ tabId: other.id })
-        await chrome.tabs.remove(other.id)
-        return { forTab, global, forOther }
-      })
-      assert.equal(result.error, undefined, result.error)
-      assert.equal(result.forTab.enabled, true, 'the clicked tab did not get the panel')
-      assert.equal(result.forTab.path, 'sidepanel.html')
-      assert.equal(result.global.enabled, false,
-        'enabling one tab re-enabled the window default')
-      assert.notEqual(result.forOther.enabled, true,
-        'a different tab inherited the panel — this is the bug being fixed')
-    })
-
-    console.log('\nSide panel page\n')
+    console.log('\nPopup page\n')
 
     const panel = await context.newPage()
     const consoleErrors = []
@@ -228,11 +151,11 @@ async function main() {
     await panel.waitForLoadState('domcontentloaded')
     await panel.waitForTimeout(500)
 
-    await check('the panel loads with no console errors', () => {
+    await check('the popup loads with no console errors', () => {
       assert.deepEqual(consoleErrors, [])
     })
 
-    await check('the panel states it is independent, not official', async () => {
+    await check('the popup states it is independent, not official', async () => {
       const text = (await panel.textContent('#disclaimer-text')) ?? ''
       const subtitle = (await panel.textContent('#subtitle')) ?? ''
       assert.match(text, /independent/i)
@@ -252,8 +175,8 @@ async function main() {
       assert.equal(await panel.evaluate(() => document.documentElement.dir), 'ltr')
     })
 
-    await check('the panel does not scroll horizontally at 280–420px', async () => {
-      for (const width of [280, 320, 360, 420]) {
+    await check('the popup does not scroll horizontally at 400px', async () => {
+      for (const width of [400]) {
         await panel.setViewportSize({ width, height: 620 })
         await panel.waitForTimeout(120)
         const { scroll, client } = await panel.evaluate(() => ({
@@ -262,7 +185,7 @@ async function main() {
         }))
         assert.ok(scroll <= client + 1, `overflow at ${width}px: ${scroll} > ${client}`)
       }
-      await panel.setViewportSize({ width: 360, height: 620 })
+      await panel.setViewportSize({ width: 400, height: 600 })
     })
 
     await check('every control is reachable by keyboard', async () => {
@@ -593,11 +516,7 @@ async function main() {
 
   const failed = results.filter((r) => !r.ok)
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`)
-  console.log(
-    '\nNOT automated (Playwright cannot drive the Chrome side panel — see\n' +
-    'microsoft/playwright#26693): clicking the toolbar icon opens the panel.\n' +
-    'Verify by hand before release; HANDBOOK.md §6 D records it.',
-  )
+  console.log('\nManual release check: click the toolbar icon and inspect the popup.\n')
   if (failed.length) process.exit(1)
 }
 

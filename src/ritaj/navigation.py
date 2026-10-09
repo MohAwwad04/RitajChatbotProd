@@ -61,6 +61,10 @@ class Action:
     safe_query_keys: list[str] = field(default_factory=list)
     min_confidence: float = DEFAULT_MIN_CONFIDENCE
     source_ids: list[str] = field(default_factory=list)
+    # Visible labels in Ritaj's own menu or site map. These are navigation
+    # evidence, never model-written instructions.
+    path_en: list[str] = field(default_factory=list)
+    path_ar: list[str] = field(default_factory=list)
     owner: str = ""
     approved_by: str = ""
 
@@ -76,6 +80,14 @@ class Action:
             "auth_required": self.auth_required,
             "requires_confirmation": self.requires_confirmation,
         }
+
+    def directions(self, locale: str = "en") -> str:
+        path = self.path_ar if locale == "ar" else self.path_en
+        if not path:
+            return "افتح الصفحة من الزر أدناه." if locale == "ar" else "Open the page with the button below."
+        if locale == "ar":
+            return "في ريتاج: " + "، ثم ".join(f"اضغط «{label}»" for label in path) + "."
+        return "In Ritaj, " + ", then ".join(f'click "{label}"' for label in path) + "."
 
 
 # --- URL policy --------------------------------------------------------------
@@ -107,6 +119,8 @@ def _structural_problem(url: str) -> str | None:
         return "fragments are not allowed"
     if ".." in parsed.path:
         return "path traversal"
+    if "%2e" in url.lower():
+        return "encoded dot in path"
     # A URL is opened by a browser, so anything that could be re-parsed as a
     # different target is refused rather than normalised.
     if any(ch in url for ch in ("\\", "\n", "\r", "\t", " ")):
@@ -146,6 +160,13 @@ def validate_destination(url: str, action: Action | None = None) -> str | None:
         if canonical(url).split("?")[0] != canonical(candidate.destination).split("?")[0]:
             continue
         if registered.path.rstrip("/") != parsed.path.rstrip("/"):
+            continue
+        registered_query = parse_qsl(registered.query, keep_blank_values=True)
+        actual_query = parse_qsl(parsed.query, keep_blank_values=True)
+        if any((key, value) not in actual_query for key, value in registered_query):
+            continue
+        if any(key in dict(registered_query) and dict(registered_query)[key] != value
+               for key, value in actual_query):
             continue
         if not query_keys <= set(candidate.safe_query_keys):
             continue
@@ -199,6 +220,8 @@ def problems(action: Action) -> list[str]:
         out.append(f"destination: {problem}")
     if not action.label_ar or not action.label_en:
         out.append("both label_ar and label_en are required")
+    if any(not isinstance(part, str) or not part.strip() for part in action.path_en + action.path_ar):
+        out.append("navigation path labels must be non-empty strings")
     if not action.approved_by:
         out.append("an action must name who approved it")
     if not (0.0 <= action.min_confidence <= 1.0):
@@ -233,6 +256,7 @@ def registry_version() -> str:
             a.id, a.label_ar, a.label_en, a.destination,
             a.auth_required, a.requires_confirmation,
             tuple(a.intents_ar), tuple(a.intents_en), a.min_confidence,
+            tuple(a.path_ar), tuple(a.path_en),
         )
         for a in sorted(
             (a for a in load_registry().values() if a.enabled), key=lambda a: a.id

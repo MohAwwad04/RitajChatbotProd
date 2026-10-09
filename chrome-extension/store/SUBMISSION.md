@@ -3,9 +3,8 @@
 Every field the developer console asks for, ready to copy-paste. The only two
 things this folder can't contain are your Google account and the $5 fee.
 
-**Updated 4 Aug 2026 for v1.1.0** — the popup became a side panel, navigation
-actions were added, and the listing copy was corrected. See "What changed" at
-the end before reusing anything from an older submission.
+**Updated 9 Oct 2026 for v1.5.0.** The extension uses a compact toolbar popup,
+reviewed menu routes in Qdrant, and Ollama on the backend.
 
 ## 0. What's already prepared
 
@@ -13,16 +12,14 @@ the end before reusing anything from an older submission.
 |---|---|
 | Upload package | build from the release tag (see §7), not from the working tree |
 | Store icon 128×128 | inside the zip (`icons/icon128.png`) |
-| Screenshots ×3 (1280×800) | **must be recaptured** — the old ones show the popup |
+| Screenshots ×3 (1280×800) | **must be recaptured** — show the current popup |
 | Small promo tile 440×280 (optional) | `assets/promo_tile.png` |
 | Privacy policy — public URL | https://mohawwad04-ritaj-rag.hf.space/privacy |
 | Summary (≤132 chars) | from `manifest.json` `description` |
 
-> The three screenshots in `assets/` show the 384×560 popup with an "open full
-> portal" button and no source rows. That UI no longer exists. Submitting them
-> would misrepresent the product, which is itself a policy problem — recapture
-> the side panel at 1280×800 (English, Arabic, and one showing an **Open …**
-> navigation button with its source row).
+> The screenshots in `assets/` are from an earlier interface. Recapture
+> the current popup in English and Arabic, including one answer with its click
+> directions, source, and **Open …** button.
 
 ## 1. Register (one time)
 
@@ -43,16 +40,15 @@ are read from the manifest automatically.
 - **Description** (paste both languages in one box):
 
 ```
-Ask about the Ritaj portal in Arabic or English, and open the right Ritaj page — from Chrome's side panel.
+Ask about the Ritaj portal in Arabic or English, and open the right Ritaj page — from Chrome's popup.
 
 Ritaj Assistant is an independent, student-built helper for Birzeit University's Ritaj portal. It is not an official Birzeit service and is not endorsed by the university.
 
-Ask about course registration, the academic calendar, deadlines, or how to find something on Ritaj, and get a short answer that is:
+Ask where to find course registration, your schedule, grades, the academic calendar, or another Ritaj page. The assistant gives short click directions in Arabic or English.
 
-✓ SOURCED — every answer shows which Ritaj page it came from and when that page was captured. If a source may be out of date, the answer says so.
-✓ CHECKED — answers are verified against their sources before you see them. When no approved source covers your question, the assistant says it doesn't know instead of guessing.
-✓ NAVIGABLE — some answers offer a button such as "Open course registration", which opens a reviewed ritaj.birzeit.edu page in a tab. Only after you press it.
-✓ ALONGSIDE YOUR WORK — the chat lives in Chrome's side panel and stays open while you use Ritaj. It opens in the tab you asked for it in, not beside every tab you have.
+✓ ROUTED — known answers use reviewed Ritaj menu paths and destination URLs. If the exact path is unknown, the assistant points to the Site Map.
+✓ NAVIGABLE — answers offer an Open button for a reviewed ritaj.birzeit.edu page. It opens only after you press it.
+✓ QUICK TO OPEN — click the toolbar icon for a compact chat popup; history stays on your device between openings.
 
 What it cannot do: it cannot see your account, grades, schedule or balance, and it cannot register, drop, pay or submit anything for you. It never reads the page you are on.
 
@@ -62,16 +58,15 @@ Information may change — the linked Ritaj page is authoritative.
 
 —————
 
-مساعد ريتاج — اسأل عن بوابة ريتاج بالعربية أو الإنجليزية، وافتح الصفحة المناسبة، من اللوحة الجانبية في كروم.
+مساعد ريتاج — اسأل عن بوابة ريتاج بالعربية أو الإنجليزية، وافتح الصفحة المناسبة، من النافذة المنبثقة في كروم.
 
 مساعد ريتاج مشروع طلابي مستقل، وليس خدمة رسمية من جامعة بيرزيت ولا معتمداً منها.
 
-اسأل عن تسجيل المساقات أو التقويم الأكاديمي أو المواعيد أو كيفية الوصول إلى صفحة في ريتاج، واحصل على إجابة قصيرة:
+اسأل عن مكان تسجيل المساقات أو الجدول أو العلامات أو التقويم الأكاديمي أو أي صفحة أخرى في ريتاج. يعطيك المساعد خطوات قصيرة بالعربية أو الإنجليزية.
 
-✓ مع مصدرها: تعرض كل إجابة الصفحة التي جاءت منها وتاريخ التقاطها، وتنبّهك إن كان المصدر قد يكون قديماً.
-✓ متحقَّق منها قبل عرضها. وإن لم يوجد مصدر معتمد يغطي سؤالك، يقول المساعد إنه لا يعرف بدل التخمين.
+✓ بخطوات واضحة: تعتمد المسارات المعروفة على قوائم ريتاج التي تمت مراجعتها. وإذا لم يُعرف المسار المحدد، يرشدك إلى خريطة الموقع.
 ✓ مع زر لفتح صفحة ريتاج المناسبة (مثل "فتح تسجيل المساقات") — ولا تُفتح إلا بضغطك.
-✓ في اللوحة الجانبية، تبقى مفتوحة أثناء استخدامك لريتاج.
+✓ في نافذة منبثقة صغيرة، مع حفظ المحادثة على جهازك بين مرات الفتح.
 
 ما لا يستطيعه: لا يرى حسابك ولا علاماتك ولا جدولك ولا رصيدك، ولا يستطيع التسجيل أو الحذف أو الدفع أو إرسال أي طلب نيابةً عنك، ولا يقرأ الصفحة التي تتصفحها.
 
@@ -89,11 +84,11 @@ Information may change — the linked Ritaj page is authoritative.
 
 | Old copy | Why it's gone |
 |---|---|
-| "✓ PRIVATE — no account, no sign-in, no tracking" | The server keeps aggregate records and the message goes to a third-party model host. "No tracking" overstates it. |
+| "✓ PRIVATE — no account, no sign-in, no tracking" | The server keeps aggregate operational records. "No tracking" overstates it. |
 | "خصوصية كاملة" ("complete privacy") | Same, and stronger in Arabic. |
-| "survives closing the popup" | There is no popup. |
+| "full-screen portal" | The current interface is a compact popup. |
 | "button to the official page" | The linked page is a reviewed Ritaj page; "official" implied university endorsement. |
-| "anything Birzeit" / fees, grades topics | The approved corpus is Ritaj-only. Promising fee and grade answers promises something the corpus does not contain. |
+| "anything Birzeit" / factual fee and grade claims | The approved corpus contains Ritaj routes, not account facts or fee rules. |
 
 ## 4. Privacy tab
 
@@ -106,9 +101,7 @@ Answers user-typed questions about Birzeit University's Ritaj student portal by 
 - **Permission justifications:**
 
 ```
-storage — Stores the user's chat history and language preference locally (chrome.storage.local), capped at 40 turns, so the conversation survives closing and reopening the side panel. It is never synced and never sent anywhere except as recent conversation turns accompanying the user's next question. The user can erase it with the in-panel Clear history button.
-
-sidePanel — The extension's entire interface is a side panel that opens when the toolbar icon is clicked. It is used for nothing else.
+storage — Stores the user's chat history and language preference locally (chrome.storage.local), capped at 40 turns, so the conversation survives closing and reopening the popup. It is never synced and recent conversation turns accompany the user's next question. The user can erase it with the Clear history button. The popup needs no separate permission.
 
 Host permission (https://mohawwad04-ritaj-rag.hf.space/*) — This is the extension's own backend, and the only host it contacts. Each typed question, plus up to the last 8 turns of the same conversation, a random session id and the chosen language, is sent to it to generate the cited answer. No page data of any kind is sent.
 ```
@@ -147,7 +140,7 @@ https://mohawwad04-ritaj-rag.hf.space/privacy
 - [ ] `python scripts/check_privacy.py` passes (disclosures match the code)
 - [ ] `python scripts/check_navigation.py` passes
 - [ ] The privacy policy URL loads publicly
-- [ ] Screenshots show the side panel, not the popup
+- [ ] Screenshots show the current compact popup
 - [ ] The listing does not claim the product is official, private, or always correct
 - [ ] Backend is deployed and `/ready` is healthy — a reviewer who types a
       question and gets an error will reject the listing

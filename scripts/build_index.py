@@ -68,8 +68,25 @@ def rehash() -> int:
     return 0
 
 
+def development_sources(directory: str) -> list[dict[str, str]]:
+    """Record exact local files used by an unverified index."""
+    root = Path(directory)
+    records = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in {".md", ".txt", ".pdf"}:
+            continue
+        if path.name.lower() == "readme.md":
+            continue
+        records.append({
+            "path": path.relative_to(root).as_posix(),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        })
+    return records
+
+
 def publish(version: str, sources: list[source_policy.Source], chunks: int,
-            *, unverified: bool = False, provenance_note: str = "") -> Path:
+            *, unverified: bool = False, provenance_note: str = "",
+            dev_sources: list[dict[str, str]] | None = None) -> Path:
     """Freeze the built store + its manifest into data/corpus/<version>/."""
     from ritaj import vectorstore
     from ritaj.config import settings
@@ -89,10 +106,19 @@ def publish(version: str, sources: list[source_policy.Source], chunks: int,
                 ensure_ascii=False,
             ) + "\n")
 
+    dev_sources = dev_sources or []
+    source_digest = hashlib.sha256()
+    if unverified:
+        for record in dev_sources:
+            source_digest.update(record["path"].encode())
+            source_digest.update(record["sha256"].encode())
+    else:
+        for source_hash in sorted((source.sha256 or "") for source in sources):
+            source_digest.update(source_hash.encode())
     manifest = {
         "version": version,
         "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "documents": len(sources),
+        "documents": len(dev_sources) if unverified else len(sources),
         "chunks": chunks,
         "embed_model": settings.embed_model,
         # Set by --unverified. The manifest is the only durable record of what
@@ -100,9 +126,8 @@ def publish(version: str, sources: list[source_policy.Source], chunks: int,
         # or nothing downstream can.
         "verified": not unverified,
         "provenance_note": provenance_note,
-        "sources_sha256": hashlib.sha256(
-            "".join(sorted((s.sha256 or "") for s in sources)).encode()
-        ).hexdigest(),
+        "sources_sha256": source_digest.hexdigest(),
+        "development_sources": dev_sources if unverified else [],
         "sources": [
             {
                 "id": s.id,
@@ -146,7 +171,9 @@ def main() -> None:
     ap.add_argument("--publish", action="store_true",
                     help="write an immutable versioned artifact and point CURRENT at it")
     ap.add_argument("--dev", action="store_true",
-                    help="build the quarantined development corpus (never production)")
+                    help="build a development corpus (never production)")
+    ap.add_argument("--dev-dir", default=os.getenv("LOCAL_DEV_SOURCE_DIR", "data/quarantine"),
+                    help="development-only source folder (default: data/quarantine)")
     ap.add_argument("--rehash", action="store_true",
                     help="print each source's actual content hash and exit")
     ap.add_argument(
@@ -165,8 +192,8 @@ def main() -> None:
     from ritaj import ingest
 
     if args.dev:
-        print("Building the DEVELOPMENT index from data/quarantine/ ...")
-        count = ingest.build_from_directory()
+        print(f"Building the DEVELOPMENT index from {args.dev_dir}/ ...")
+        count = ingest.build_from_directory(args.dev_dir)
         print(f"Done. {count} chunks indexed.")
 
         if args.publish and not args.unverified:
@@ -176,11 +203,10 @@ def main() -> None:
             # familiar flag to a command someone half-remembers.
             sys.exit(
                 "Refusing to publish an artifact from the development corpus.\n\n"
-                "Every document in data/quarantine/ failed the Ritaj-only source "
-                "policy: off-domain\ncanonical URLs, acquisition from search-engine "
-                "listings, and SAMPLE sections that\nare explicitly fabricated "
-                "placeholder text. Publishing it means the assistant will cite\n"
-                "that material to students as though it were verified.\n\n"
+                "Development folders bypass the approved-source manifest, "
+                "content checks, and provenance gate. Some may also contain "
+                "old or placeholder text. Publishing them means the assistant "
+                "could cite that material as though it were verified.\n\n"
                 "If that is genuinely the decision, say so explicitly and it will "
                 "be recorded:\n"
                 "  --unverified \"<who decided, and why>\"\n"
@@ -193,7 +219,8 @@ def main() -> None:
             print(f"  reason: {args.unverified}")
             version = f"unverified-{date.today().isoformat()}"
             target = publish(version, [], count,
-                             unverified=True, provenance_note=args.unverified)
+                             unverified=True, provenance_note=args.unverified,
+                             dev_sources=development_sources(args.dev_dir))
             print(f"  artifact: {target}")
             print()
             print("  Students will see a banner saying the sources are unverified.")

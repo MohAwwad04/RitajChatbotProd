@@ -129,7 +129,7 @@ def test_chat_returns_initializing_code_when_not_ready(monkeypatch, reset_readin
     # before would make the app launch the real (model-loading) bootstrap.
     with _client() as c:
         monkeypatch.setattr(settings, "startup_init", True)
-        r = c.post("/chat", json={"message": "when does the semester start?"})
+        r = c.post("/chat", json={"message": "when does the summer term begin?"})
     assert r.status_code == 503
     assert r.json()["code"] == "INITIALIZING"
     assert r.headers["Retry-After"] == "10"

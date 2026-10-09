@@ -65,9 +65,9 @@ FORBIDDEN = [
 # means changing the setting is what breaks the build, which is the point.
 REQUIRED = [
     (re.compile(r"(?i)\bindependent\b"), "states the project is independent"),
-    (re.compile(r"(?i)cloudflare"), "names the actual model host"),
+    (re.compile(r"(?i)\bOllama\b"), "names the local model runtime"),
     (re.compile(r"(?i)limited use"), "carries the Chrome Limited Use statement"),
-    (re.compile(r"(?i)\bsidePanel\b"), "lists the sidePanel permission"),
+    (re.compile(r"(?i)\bpopup\b"), "describes the popup interface"),
     (
         re.compile(rf"(?i)\b{settings.chat_log_retention_days} ?(days|يوم|أيام|ايام)\b"),
         f"states the actual retention period ({settings.chat_log_retention_days} days, "

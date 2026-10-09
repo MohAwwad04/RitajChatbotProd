@@ -10,7 +10,8 @@ So every production record must satisfy all of:
 
   * canonical URL is `https` and its hostname is exactly `ritaj.birzeit.edu`
     (not a subdomain of it, not `www.birzeit.edu`, not a redirect to it);
-  * it is public information approved for this assistant;
+  * factual content is public information approved for this assistant;
+  * signed-in menu observations may be approved for navigation retrieval only;
   * the content was fetched or exported from Ritaj, not copied from a search
     result or a third-party page;
   * retrieval time, content hash, language, title and approval status are
@@ -43,7 +44,7 @@ SOURCES_PATH = DATA_DIR / "sources.yaml"
 SNAPSHOT_ROOT = DATA_DIR / "snapshots"
 
 LANGUAGES = {"ar", "en"}
-VISIBILITIES = {"public"}          # non-public material is out of scope entirely
+VISIBILITIES = {"public", "authenticated-navigation"}
 CONTENT_KINDS = {"html", "pdf", "markdown", "text"}
 # How often a record must be re-checked against Ritaj. Drives staleness, which
 # the answer layer surfaces rather than silently serving last term's deadlines.
@@ -120,6 +121,7 @@ ACQUISITION_METHODS = {
     "signed-out-human-save": "a reviewer opened the public page signed out and saved it",
     "content-owner-export": "the owning office exported the content and sent it",
     "computer-center-export": "an authorized Computer Center export or API response",
+    "signed-in-menu-observation": "a reviewer observed menu labels and destinations in an authorized Ritaj session; navigation only",
 }
 REJECTED_ACQUISITION = {
     "search-result": "copied from a search engine result or snippet",
@@ -133,6 +135,7 @@ REJECTED_ACQUISITION = {
 # when the two do not describe the same program and period (Phase 4).
 FACT_KINDS = {
     "prose",                  # general procedural text, no headline number
+    "navigation-route",       # menu path and destination only, never page facts
     "fee-per-credit",
     "fee-seat-reservation",
     "fee-semester-estimate",
@@ -349,8 +352,10 @@ def validate(source: Source, *, check_content: bool = True) -> list[Problem]:
     def bad(field_name: str, message: str, fatal: bool = True) -> None:
         problems.append(Problem(source.id, field_name, message, fatal))
 
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,63}", source.id):
-        bad("id", "must be lowercase kebab-case, 3-64 chars")
+    id_pattern = (r"[a-z0-9][a-z0-9_-]{2,63}" if source.fact_type == "navigation-route"
+                  else r"[a-z0-9][a-z0-9-]{2,63}")
+    if not re.fullmatch(id_pattern, source.id):
+        bad("id", "must be lowercase kebab-case (navigation ids may contain underscores), 3-64 chars")
 
     url_problem = check_url(source.canonical_url)
     if url_problem:
@@ -390,6 +395,22 @@ def validate(source: Source, *, check_content: bool = True) -> list[Problem]:
 
     if source.fact_type is not None and source.fact_type not in FACT_KINDS:
         bad("fact_type", f"must be one of {sorted(FACT_KINDS)}")
+    if source.fact_type == "navigation-route":
+        if source.visibility != "authenticated-navigation":
+            bad("visibility", "navigation-route requires authenticated-navigation")
+        if source.acquisition != "signed-in-menu-observation":
+            bad("acquisition", "navigation-route requires signed-in-menu-observation")
+        if source.content_kind != "markdown":
+            bad("content_kind", "navigation-route requires markdown")
+        from . import navigation  # noqa: PLC0415 — route registry is the authority
+        action_id = (source.navigation or {}).get("id")
+        action = navigation.get(action_id) if action_id else None
+        if not action or source.id not in action.source_ids:
+            bad("navigation.id", "must name an enabled registry action linked to this source id")
+        elif navigation.canonical(source.canonical_url) != navigation.canonical(action.destination):
+            bad("canonical_url", "must match the reviewed action destination")
+    elif source.visibility != "public" or source.acquisition == "signed-in-menu-observation":
+        bad("visibility", "signed-in observations are allowed only for navigation-route records")
     if source.cohort and not re.fullmatch(r"20\d{2}(?:/20\d{2})?", str(source.cohort)):
         bad("cohort", "must be a year or academic year, e.g. 2026 or 2026/2027")
     # A figure with no program attached is the r1-04 failure: a per-credit rate
@@ -417,7 +438,21 @@ def validate(source: Source, *, check_content: bool = True) -> list[Problem]:
     if source.navigation:
         problems.extend(_validate_navigation(source))
 
-    if check_content and source.has_content():
+    if source.has_content():
+        # A manifest is an input, not authority to read arbitrary local files.
+        # In particular, a relative ../ path must never turn a secret into a
+        # citable document during a build.
+        snapshot_root = (DATA_DIR / "snapshots").resolve()
+        try:
+            resolved = source.path().resolve()
+            if not resolved.is_relative_to(snapshot_root):
+                bad("content_path", "must resolve inside data/snapshots")
+        except (OSError, ValueError):
+            bad("content_path", "cannot resolve snapshot path")
+
+    if check_content and source.has_content() and not any(
+        p.field == "content_path" and p.fatal for p in problems
+    ):
         content_problems = _validate_content(source)
         if not source.approved:
             # Downgrade: an unapproved record is not in any production index, so
@@ -481,6 +516,30 @@ def _validate_content(source: Source) -> list[Problem]:
             f"placeholder/fabricated text markers: {', '.join(markers)} — "
             "a snapshot must be the page as published, with nothing filled in",
         ))
+
+    if source.fact_type == "navigation-route":
+        from . import navigation  # noqa: PLC0415 — compare with reviewed registry
+        action = navigation.get((source.navigation or {}).get("id", ""))
+        destinations = re.findall(r"https?://[^\s]+", text)
+        destinations = [url.rstrip(".,;)") for url in destinations]
+        expected_path = " > ".join(action.path_en) if action else ""
+        if destinations != [source.canonical_url]:
+            out.append(Problem(source.id, "content", "route note must contain only its canonical destination URL"))
+        if not expected_path or f"Visible click path: {expected_path}." not in text:
+            out.append(Problem(source.id, "content", "click path must match the reviewed registry"))
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        expected = [
+            f"# {action.label_en} on Ritaj" if action else "",
+            f"Observed in the signed-in Ritaj menu or Site Map on {str(source.fetched_at)[:10]}.",
+            "This record supports navigation only; it does not establish a university rule, deadline, or account fact.",
+            f"Visible click path: {expected_path}.",
+            f"Direct destination: {source.canonical_url}",
+            f"Arabic button label: {action.label_ar}" if action else "",
+        ]
+        if (len(lines) != 7 or lines[:6] != expected
+                or not lines[6].startswith("Related searches: ")
+                or len(lines[6]) > 700):
+            out.append(Problem(source.id, "content", "route note must use the constrained navigation-only template"))
 
     # A source that reads as instructions to the model is an injection vector,
     # whether it was planted or written carelessly. Flag, don't auto-edit.

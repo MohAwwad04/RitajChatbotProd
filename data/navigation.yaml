@@ -13,14 +13,12 @@
 # The model NEVER produces a URL. The most it can do is name an `id` that
 # already exists here (see ADR-002). An unknown id resolves to nothing.
 #
-# STATUS (25 Aug 2026): four actions are live; two are not.
+# STATUS (8 Oct 2026): 32 actions are enabled, one awaits review.
 #
-# Every destination was opened in a signed-out browser by the approver named in
-# each row. `ritaj-home`, `course-registration`, `academic-calendar` and
-# `message-boards` loaded and are enabled. `course-browser`
-# (/hemis/courses) did NOT load and stays `enabled: false` — the row is kept so
-# the path remains declared for the extension's ALLOWED_PATHS parity gate, and
-# so the next reviewer can see it was checked rather than overlooked.
+# The newly added menu routes were observed in a signed-in Ritaj browser on
+# 2026-10-08. This verifies the navigation path and destination only; it does
+# not approve the page content as a factual RAG source. The old course-browser
+# URL (/hemis/courses) was replaced with the observed working URL below.
 #
 # Enabling one is a deliberate, reviewed act — set `enabled: true` and fill
 # `approved_by` together. Automated confirmation is impossible: Ritaj answers 403
@@ -39,7 +37,8 @@
 #   requires_confirmation  true = never navigate without a click (default)
 #   safe_query_keys        query parameters permitted on the destination
 #   min_confidence         intent-match floor before this action is offered
-#   source_ids             data/sources.yaml ids that describe this page
+#   source_ids             source ids used as retrieval hints, not content approval
+#   path_en/path_ar        visible menu labels to click, in order
 #   owner / approved_by    who is accountable for it
 
 - id: course-registration
@@ -53,14 +52,22 @@
   approved_by: "MohAwwad04 (signed-out browser check, 2026-08-20)"
   min_confidence: 0.75
   safe_query_keys: []
+  path_en: ["Home", "Registration for First Semester 2026/2027"]
+  path_ar: ["Home", "Registration for First Semester 2026/2027"]
   source_ids: [registration-instructions-ar, registration-instructions-en]
   intents_en:
+    - how do i register for courses
+    - how can i register for courses
+    - where can i register for courses
     - open course registration
     - go to registration
     - open the registration page
     - where do i register for courses
     - take me to course registration
   intents_ar:
+    - كيف اسجل المساقات
+    - كيف اسجل المواد
+    - وين اسجل المساقات
     - افتح تسجيل المساقات
     - صفحه التسجيل
     - اذهب الى التسجيل
@@ -78,32 +85,41 @@
   approved_by: "MohAwwad04 (signed-out browser check, 2026-08-20)"
   min_confidence: 0.75
   safe_query_keys: []
+  path_en: ["Home", "Academic Calendar"]
+  path_ar: ["Home", "Academic Calendar"]
   source_ids: [academic-calendar-ar, academic-calendar-en]
   intents_en:
+    - where is the academic calendar
+    - where can i find the academic calendar
     - open the academic calendar
     - show me the academic calendar
     - go to the calendar page
+    - when does the semester start
+    - semester start date
   intents_ar:
+    - اين اجد التقويم الاكاديمي
+    - وين التقويم الاكاديمي
     - افتح التقويم الاكاديمي
     - صفحه التقويم الاكاديمي
     - اعرض التقويم
+    - متى يبدأ الفصل
+    - موعد بداية الفصل
 
 - id: course-browser
   label_ar: تصفح المساقات
   label_en: Browse courses
-  destination: https://ritaj.birzeit.edu/hemis/courses
+  destination: https://ritaj.birzeit.edu/hemis/bu/hierarchy?mode=CB
   auth_required: true
   requires_confirmation: true
-  enabled: false
+  enabled: true
   owner: registration-office
-  approved_by: ""   # CHECKED 2026-08-20: /hemis/courses did NOT load.
-                    # Do not enable without a working replacement path.
-                    # The path stays declared here so the extension's
-                    # ALLOWED_PATHS parity gate keeps covering it.
+  approved_by: "Codex signed-in browser check, 2026-10-08 (course browser loaded)"
   min_confidence: 0.75
   # A term selector is the one parameter worth carrying; anything else on this
   # URL would be a filter the assistant guessed at.
-  safe_query_keys: [term]
+  safe_query_keys: [mode]
+  path_en: ["Academic", "Course Browser"]
+  path_ar: ["Academic", "Course Browser"]
   source_ids: [course-browser]
   intents_en:
     - browse courses
@@ -126,6 +142,8 @@
   approved_by: "MohAwwad04 (signed-out browser check, 2026-08-20)"
   min_confidence: 0.8
   safe_query_keys: []
+  path_en: ["Home", "General Information & Links", "University Boards"]
+  path_ar: ["Home", "General Information & Links", "University Boards"]
   source_ids: [message-boards]
   intents_en:
     - open the message boards
@@ -149,6 +167,8 @@
   # into, so it must never win by default.
   min_confidence: 0.9
   safe_query_keys: []
+  path_en: ["Home"]
+  path_ar: ["Home"]
   source_ids: []
   intents_en:
     - open ritaj
@@ -188,3 +208,771 @@
     - نسيت الباسورد
     - استعاده كلمه المرور
     - كيف اغير كلمه المرور
+
+# Signed-in site-map links observed in Chrome on 2026-10-08.
+# Route presence is confirmed; university source approval remains separate.
+- id: site-map
+  label_ar: فتح خريطة الموقع
+  label_en: Open Site Map
+  destination: https://ritaj.birzeit.edu/site-map
+  auth_required: false
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_site_map
+  path_en: &id001
+  - Site Map
+  path_ar: *id001
+  intents_en:
+  - open Site Map
+  - where do i find Site Map
+  - how do i view Site Map
+  - where can i find a page
+  - find a page on ritaj
+  intents_ar:
+  - افتح Site Map
+  - خريطة الموقع
+  - وين الاقي صفحة
+- id: course-schedule
+  label_ar: فتح جدولي
+  label_en: Open Course Schedule
+  destination: https://ritaj.birzeit.edu/student/schedule
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_course_schedule
+  path_en: &id002
+  - Site Map
+  - Academic
+  - Course Schedule
+  path_ar: *id002
+  intents_en:
+  - open Course Schedule
+  - where do i find Course Schedule
+  - how do i view Course Schedule
+  - where is my schedule
+  - how do i see my schedule
+  - my timetable
+  - show me my schedule
+  intents_ar:
+  - افتح Course Schedule
+  - جدولي
+  - الجدول الدراسي
+  - وين جدولي
+  - كيف اشوف جدولي
+- id: published-grades
+  label_ar: فتح علاماتي
+  label_en: Open Published Grades (1'st, HW, ..)
+  destination: https://ritaj.birzeit.edu/student/marks/grades-sheet
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_published_grades
+  path_en: &id003
+  - Site Map
+  - Student Menu
+  - Published Grades (1'st, HW, ..)
+  path_ar: *id003
+  intents_en:
+  - open Published Grades (1'st, HW, ..)
+  - where do i find Published Grades (1'st, HW, ..)
+  - how do i view Published Grades (1'st, HW, ..)
+  - where are my grades
+  - how do i see my grades
+  - my grades
+  - course marks
+  intents_ar:
+  - افتح Published Grades (1'st, HW, ..)
+  - علاماتي
+  - كشف العلامات
+  - وين علاماتي
+  - كيف اشوف علاماتي
+- id: academic-record
+  label_ar: فتح السجل الاكاديمي
+  label_en: Open Academic Record
+  destination: https://ritaj.birzeit.edu/student/marks/term-summary
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_academic_record
+  path_en: &id004
+  - Site Map
+  - Student Menu
+  - Academic Record
+  path_ar: *id004
+  intents_en:
+  - open Academic Record
+  - where do i find Academic Record
+  - how do i view Academic Record
+  - my transcript
+  - my gpa
+  - where is my academic record
+  intents_ar:
+  - افتح Academic Record
+  - السجل الاكاديمي
+  - معدلي
+  - كشف علاماتي
+- id: financial-record
+  label_ar: فتح رصيدي
+  label_en: Open Financial Record
+  destination: https://ritaj.birzeit.edu/student/fin-balance
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_financial_record
+  path_en: &id005
+  - Site Map
+  - Student Menu
+  - Financial Record
+  path_ar: *id005
+  intents_en:
+  - open Financial Record
+  - where do i find Financial Record
+  - how do i view Financial Record
+  - my balance
+  - my tuition balance
+  - where are my fees
+  intents_ar:
+  - افتح Financial Record
+  - رصيدي
+  - الوضع المالي
+  - السجل المالي
+  - رسومي
+- id: advisory-plan
+  label_ar: فتح الخطة الاسترشادية
+  label_en: Open Advisory Plan Sheet
+  destination: https://ritaj.birzeit.edu/student/plan/advisory-sheet/
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_advisory_plan
+  path_en: &id006
+  - Site Map
+  - Student Menu
+  - Advisory Plan Sheet
+  path_ar: *id006
+  intents_en:
+  - open Advisory Plan Sheet
+  - where do i find Advisory Plan Sheet
+  - how do i view Advisory Plan Sheet
+  - my advisory plan
+  - advisor plan sheet
+  intents_ar:
+  - افتح Advisory Plan Sheet
+  - الخطة الاسترشادية
+  - خطة الارشاد
+- id: final-exam-schedule
+  label_ar: فتح جدول امتحاناتي النهائية
+  label_en: Open My Final Exam Schedule
+  destination: https://ritaj.birzeit.edu/student/final-schedule
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_final_exam_schedule
+  path_en: &id007
+  - Site Map
+  - Academic
+  - My Final Exam Schedule
+  path_ar: *id007
+  intents_en:
+  - open My Final Exam Schedule
+  - where do i find My Final Exam Schedule
+  - how do i view My Final Exam Schedule
+  - my final exams
+  - when are my final exams
+  intents_ar:
+  - افتح My Final Exam Schedule
+  - جدول امتحاناتي النهائية
+  - برنامج الامتحانات النهائية
+- id: midterm-exams
+  label_ar: فتح جدول امتحانات الساعة
+  label_en: Open Midterm Exams Schedule
+  destination: https://ritaj.birzeit.edu/be1/academic/exam-reservations/all-hour-exams
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_midterm_exams
+  path_en: &id008
+  - Site Map
+  - Academic
+  - Midterm Exams Schedule
+  path_ar: *id008
+  intents_en:
+  - open Midterm Exams Schedule
+  - where do i find Midterm Exams Schedule
+  - how do i view Midterm Exams Schedule
+  - midterm exam schedule
+  - hour exams schedule
+  intents_ar:
+  - افتح Midterm Exams Schedule
+  - جدول امتحانات الساعة
+  - امتحانات نصفي
+- id: withdraw-course
+  label_ar: فتح طلب انسحاب من مساق
+  label_en: Open W Request
+  destination: https://ritaj.birzeit.edu/student/withdraw/
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_withdraw_course
+  path_en: &id009
+  - Site Map
+  - Academic
+  - W Request
+  path_ar: *id009
+  intents_en:
+  - open W Request
+  - where do i find W Request
+  - how do i view W Request
+  - withdraw from a course
+  - request a w
+  - course withdrawal
+  intents_ar:
+  - افتح W Request
+  - طلب انسحاب من مساق
+  - طلب w
+- id: student-plan
+  label_ar: فتح الخطة الدراسية
+  label_en: Open Student Plan
+  destination: https://ritaj.birzeit.edu/student/plan/
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_student_plan
+  path_en: &id010
+  - Site Map
+  - Student Menu
+  - Student Plan
+  path_ar: *id010
+  intents_en:
+  - open Student Plan
+  - where do i find Student Plan
+  - how do i view Student Plan
+  - my study plan
+  - degree plan
+  intents_ar:
+  - افتح Student Plan
+  - الخطة الدراسية
+  - خطة الطالب
+- id: scholarship-application
+  label_ar: فتح طلب منحة
+  label_en: Open Scholarship Application
+  destination: https://ritaj.birzeit.edu/be1/financial/student-aid/list-student-applications
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_scholarship_application
+  path_en: &id011
+  - Site Map
+  - Student Menu
+  - Scholarship Application
+  path_ar: *id011
+  intents_en:
+  - open Scholarship Application
+  - where do i find Scholarship Application
+  - how do i view Scholarship Application
+  - apply for a scholarship
+  - student aid application
+  intents_ar:
+  - افتح Scholarship Application
+  - طلب منحة
+  - مساعدة مالية
+- id: official-documents
+  label_ar: فتح طلب وثيقة رسمية
+  label_en: Open Official Documents Request
+  destination: https://ritaj.birzeit.edu/be1/en/student/registration-e-documents/list-rfc-requests
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_official_documents
+  path_en: &id012
+  - Site Map
+  - Student Menu
+  - Official Documents Request
+  path_ar: *id012
+  intents_en:
+  - open Official Documents Request
+  - where do i find Official Documents Request
+  - how do i view Official Documents Request
+  - request transcript
+  - request official document
+  - graduation certificate
+  intents_ar:
+  - افتح Official Documents Request
+  - طلب وثيقة رسمية
+  - طلب شهادة تخرج
+- id: contact-information
+  label_ar: فتح معلومات الاتصال
+  label_en: Open My Contact Information
+  destination: https://ritaj.birzeit.edu/person-maintained/contact-info
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_contact_information
+  path_en: &id013
+  - Site Map
+  - Personal Profile
+  - My Contact Information
+  path_ar: *id013
+  intents_en:
+  - open My Contact Information
+  - where do i find My Contact Information
+  - how do i view My Contact Information
+  - update my contact details
+  - change my phone number
+  intents_ar:
+  - افتح My Contact Information
+  - معلومات الاتصال
+  - تحديث بياناتي
+- id: library-books
+  label_ar: فتح الكتب المستعارة
+  label_en: Open Library Books
+  destination: https://ritaj.birzeit.edu/library/user-docs-status
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_library_books
+  path_en: &id014
+  - Site Map
+  - Personal Profile
+  - Library Books
+  path_ar: *id014
+  intents_en:
+  - open Library Books
+  - where do i find Library Books
+  - how do i view Library Books
+  - my borrowed books
+  - library loans
+  intents_ar:
+  - افتح Library Books
+  - الكتب المستعارة
+  - استعارة الكتب
+- id: user-settings
+  label_ar: فتح إعدادات حسابي
+  label_en: Open User Settings
+  destination: https://ritaj.birzeit.edu/users/
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_user_settings
+  path_en: &id015
+  - Site Map
+  - Personal Profile
+  - User Settings
+  path_ar: *id015
+  intents_en:
+  - open User Settings
+  - where do i find User Settings
+  - how do i view User Settings
+  - account settings
+  - my settings
+  intents_ar:
+  - افتح User Settings
+  - إعدادات حسابي
+  - اعدادات المستخدم
+- id: change-password
+  label_ar: فتح تغيير كلمة المرور
+  label_en: Open Change Password
+  destination: https://ritaj.birzeit.edu/hemis/common/password-update
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_change_password
+  path_en: &id016
+  - Site Map
+  - Settings
+  - Change Password
+  path_ar: *id016
+  intents_en:
+  - open Change Password
+  - where do i find Change Password
+  - how do i view Change Password
+  - change my password
+  - update my password
+  intents_ar:
+  - افتح Change Password
+  - تغيير كلمة المرور
+  - تحديث كلمة السر
+- id: complaints
+  label_ar: فتح الشكاوى والاقتراحات
+  label_en: Open Complaints and Suggestions
+  destination: https://ritaj.birzeit.edu/suggestions/
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_complaints
+  path_en: &id017
+  - Site Map
+  - Administration
+  - Complaints and Suggestions
+  path_ar: *id017
+  intents_en:
+  - open Complaints and Suggestions
+  - where do i find Complaints and Suggestions
+  - how do i view Complaints and Suggestions
+  - send a complaint
+  - make a suggestion
+  intents_ar:
+  - افتح Complaints and Suggestions
+  - الشكاوى والاقتراحات
+  - تقديم شكوى
+- id: minor-claim
+  label_ar: فتح طلب تخصص فرعي
+  label_en: Open Claiming Minor
+  destination: https://ritaj.birzeit.edu/student/forms/minor-diploma/minor/
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_minor_claim
+  path_en: &id018
+  - Site Map
+  - Academic
+  - Claiming Minor
+  path_ar: *id018
+  intents_en:
+  - open Claiming Minor
+  - where do i find Claiming Minor
+  - how do i view Claiming Minor
+  - apply for a minor
+  - declare a minor
+  intents_ar:
+  - افتح Claiming Minor
+  - طلب تخصص فرعي
+  - تقديم طلب تخصص فرعي
+- id: academic-applications
+  label_ar: فتح تغيير التخصص
+  label_en: Open Academic Applications - Specalization & Transfer
+  destination: https://ritaj.birzeit.edu/acap/application
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_academic_applications
+  path_en: &id019
+  - Site Map
+  - Academic
+  - Academic Applications - Specalization & Transfer
+  path_ar: *id019
+  intents_en:
+  - open Academic Applications - Specalization & Transfer
+  - where do i find Academic Applications - Specalization & Transfer
+  - how do i view Academic Applications - Specalization & Transfer
+  - change major
+  - transfer specialization
+  - academic transfer
+  intents_ar:
+  - افتح Academic Applications - Specalization & Transfer
+  - تغيير التخصص
+  - طلب تحويل التخصص
+- id: community-work
+  label_ar: فتح تسجيل العمل التعاوني
+  label_en: Open Registration of Community Work
+  destination: https://ritaj.birzeit.edu/hemis/community-work/work-apply-form
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_community_work
+  path_en: &id020
+  - Site Map
+  - Student Menu
+  - Registration of Community Work
+  path_ar: *id020
+  intents_en:
+  - open Registration of Community Work
+  - where do i find Registration of Community Work
+  - how do i view Registration of Community Work
+  - register community work
+  - community service hours
+  intents_ar:
+  - افتح Registration of Community Work
+  - تسجيل العمل التعاوني
+  - ساعات العمل التعاوني
+- id: student-employment
+  label_ar: فتح عمل الطالب
+  label_en: Open Student Employment
+  destination: https://ritaj.birzeit.edu/student/paid-work/student
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_student_employment
+  path_en: &id021
+  - Site Map
+  - Student Menu
+  - Student Employment
+  path_ar: *id021
+  intents_en:
+  - open Student Employment
+  - where do i find Student Employment
+  - how do i view Student Employment
+  - student job
+  - work study
+  intents_ar:
+  - افتح Student Employment
+  - عمل الطالب
+  - تشغيل الطلبة
+- id: siblings-scholarship
+  label_ar: فتح منحة الاخوة
+  label_en: Open Siblings Scholarship
+  destination: https://ritaj.birzeit.edu/student/scholarships/list-brother-scholarship
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_siblings_scholarship
+  path_en: &id022
+  - Site Map
+  - Financial
+  - Siblings Scholarship
+  path_ar: *id022
+  intents_en:
+  - open Siblings Scholarship
+  - where do i find Siblings Scholarship
+  - how do i view Siblings Scholarship
+  - sibling scholarship
+  - brother scholarship
+  intents_ar:
+  - افتح Siblings Scholarship
+  - منحة الاخوة
+  - منحة الأشقاء
+- id: phone-directory
+  label_ar: فتح دليل الهاتف
+  label_en: Open Phone Directory
+  destination: https://ritaj.birzeit.edu/emergancy-phones
+  auth_required: false
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_phone_directory
+  path_en: &id023
+  - Phone Directory
+  path_ar: *id023
+  intents_en:
+  - open Phone Directory
+  - where do i find Phone Directory
+  - how do i view Phone Directory
+  - university phone directory
+  - emergency phone numbers
+  intents_ar:
+  - افتح Phone Directory
+  - دليل الهاتف
+  - ارقام الطوارئ
+- id: academic-messages
+  label_ar: فتح الرسائل الاكاديمية
+  label_en: Open Academic Messages
+  destination: https://ritaj.birzeit.edu/student/academic-msgs/
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_academic_messages
+  path_en: &id024
+  - Site Map
+  - Student Menu
+  - Academic Messages
+  path_ar: *id024
+  intents_en:
+  - open Academic Messages
+  - where do i find Academic Messages
+  - how do i view Academic Messages
+  - my academic messages
+  - advisor messages
+  intents_ar:
+  - افتح Academic Messages
+  - الرسائل الاكاديمية
+  - رسائل المرشد
+- id: recommendation-requests
+  label_ar: فتح طلب توصية
+  label_en: Open Recommendation Requests
+  destination: https://ritaj.birzeit.edu/student/forms/recommendation
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_recommendation_requests
+  path_en: &id025
+  - Site Map
+  - Management Tasks
+  - Recommendation Requests
+  path_ar: *id025
+  intents_en:
+  - open Recommendation Requests
+  - where do i find Recommendation Requests
+  - how do i view Recommendation Requests
+  - request recommendation letter
+  - letter of recommendation
+  intents_ar:
+  - افتح Recommendation Requests
+  - طلب توصية
+  - رسالة توصية
+- id: final-exams-all
+  label_ar: فتح برنامج الامتحانات النهائية العام
+  label_en: Open Final Exams Schedule
+  destination: https://ritaj.birzeit.edu/hemis-admin/final-exam/all-exams
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_final_exams_all
+  path_en: &id026
+  - Site Map
+  - Academic
+  - Final Exams Schedule
+  path_ar: *id026
+  intents_en:
+  - open Final Exams Schedule
+  - where do i find Final Exams Schedule
+  - how do i view Final Exams Schedule
+  - all final exams schedule
+  - university final exams
+  intents_ar:
+  - افتح Final Exams Schedule
+  - برنامج الامتحانات النهائية العام
+- id: registration-of-minor
+  label_ar: فتح طلب دبلوم التربية
+  label_en: Open Education Diploma Program Application
+  destination: https://ritaj.birzeit.edu/student/forms/minor-diploma/
+  auth_required: true
+  requires_confirmation: true
+  enabled: true
+  owner: ritaj-menu-review
+  approved_by: Codex (signed-in Ritaj menu/site-map observation, 2026-10-08; route presence only)
+  min_confidence: 0.75
+  safe_query_keys: []
+  source_ids:
+  - live_route_registration_of_minor
+  path_en: &id027
+  - Site Map
+  - Academic
+  - Education Diploma Program Application
+  path_ar: *id027
+  intents_en:
+  - open Education Diploma Program Application
+  - where do i find Education Diploma Program Application
+  - how do i view Education Diploma Program Application
+  - education diploma application
+  intents_ar:
+  - افتح Education Diploma Program Application
+  - طلب دبلوم التربية

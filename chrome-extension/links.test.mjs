@@ -237,11 +237,11 @@ test('a link the citation policy accepts is NOT a navigation destination', () =>
 })
 
 test('a destination the navigation policy accepts is NOT necessarily a link', () => {
-  // The course browser carries ?term=, which navigation explicitly permits on
+  // The course browser carries a fixed ?mode=CB, which navigation permits on
   // that action and the citation policy explicitly does not: a canonical_url in
   // the source manifest is a bare page address, so a query arriving in a
   // response body is not something this product produced.
-  const url = 'https://ritaj.birzeit.edu/hemis/courses?term=fall2026'
+  const url = 'https://ritaj.birzeit.edu/hemis/bu/hierarchy?mode=CB'
   assert.equal(destinationProblem(url), null)
   assert.notEqual(sourceLinkProblem(url), null)
 })

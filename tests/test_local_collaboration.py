@@ -35,6 +35,19 @@ def test_local_environment_cannot_inherit_cloud_database_credentials(monkeypatch
     assert env["QDRANT_PATH"].endswith("/.local/qdrant")
     assert env["CORPUS_ROOT"].endswith("/.local/corpus")
     assert env["CHAT_LOG_MODE"] == "aggregate"
+    assert env["LOCAL_DEV_SOURCE_DIR"].endswith("/data/local_observed")
+
+
+def test_local_corpus_records_only_observed_route_files():
+    build_index = _load_script("build_index.py")
+    observed = ROOT / "data" / "local_observed"
+    if not observed.is_dir():
+        pytest.skip("signed-in browser notes are local-only and not committed")
+    records = build_index.development_sources(str(observed))
+    assert len(records) >= 20
+    assert all(record["path"].startswith("live_route_") for record in records)
+    assert all(len(record["sha256"]) == 64 for record in records)
+    assert not any("2025" in record["path"] for record in records)
 
 
 def test_local_extension_copy_targets_localhost_without_mutating_release(tmp_path, monkeypatch):

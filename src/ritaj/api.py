@@ -11,6 +11,7 @@ Run:  uvicorn ritaj.api:app --reload --app-dir src
 
 import json
 import logging
+import re
 import secrets as _secrets
 import time
 from contextlib import asynccontextmanager
@@ -24,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import (
-    adminauth, answer_checks, bodylimit, bootstrap, budget, chatlog, citations, config,
+    adminauth, answer_checks, bodylimit, bootstrap, budget, calendar, chatlog, citations, config,
     corpus, egress, errors, evaluation, generate, grounding, guardrails, ingest, links, llm,
     navigation, product_info, ratelimit, readiness, redact, runtime_config, source_policy,
     timing, vectorstore, viz,
@@ -603,6 +604,8 @@ def navigation_actions(request: Request):
                 "requires_confirmation": a.requires_confirmation,
                 "intents_ar": a.intents_ar,
                 "intents_en": a.intents_en,
+                "path_ar": a.path_ar,
+                "path_en": a.path_en,
                 "min_confidence": a.min_confidence,
             }
             for a in actions
@@ -870,15 +873,138 @@ def _navigation_for(req: ChatRequest, passages=None) -> dict | None:
     return action
 
 
+def _known_route(req: ChatRequest) -> tuple[str, dict] | None:
+    """Answer a reviewed menu route without retrieval or model startup.
+
+    Exact reviewed aliases take this path. Ambiguous questions continue into
+    RAG, where source evidence is still required. The URL is always returned
+    separately from the prose so a model cannot invent a destination.
+    """
+    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    action = _navigation_for(req)
+    if not action or action.get("matched") != "intent":
+        return None
+    entry = navigation.get(action["id"])
+    if not entry:
+        return None
+    return entry.directions(locale), action
+
+
+def _calendar_route(req: ChatRequest) -> dict | None:
+    """Observed current calendar fact plus the reviewed path to check it."""
+    if not settings.navigation_only:
+        return None
+    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    fact = calendar.answer(req.message, locale)
+    entry = navigation.get("academic-calendar")
+    if not fact or not entry or navigation.validate_destination(entry.destination) is None:
+        return None
+    if source_policy.check_url(fact["url"]) is not None:
+        return None
+    action = {**entry.payload(locale), "confidence": 1.0, "matched": "calendar"}
+    title = "التقويم الأكاديمي 2026/2027" if locale == "ar" else "Academic Calendar 2026/2027"
+    return {
+        "answer": f"{fact['answer']} {entry.directions(locale)}",
+        "repaired": False,
+        "sources": [{"title": title, "source": "ritaj-calendar-2026-2027",
+                     "url": fact["url"], "as_of": fact["captured_at"],
+                     "language": locale, "verified": False}],
+        "grounding": {"verdict": "observed_calendar", "event": fact["event"],
+                      "term": fact["term"], "captured_at": fact["captured_at"],
+                      "verified": False},
+        "links": [{"label": title, "url": fact["url"]}],
+        "navigation": action,
+    }
+
+
+_ROUTE_QUESTION = re.compile(
+    r"\b(?:where|how\s+(?:do|can)\s+i\s+(?:find|open|reach|send|request)|"
+    r"find|open|show\s+me|take\s+me\s+to)\b|"
+    r"(?:وين|أين|اين|كيف|افتح|ورجيني|اعرض|دلني)", re.I
+)
+
+
+def _retrieved_route(req: ChatRequest, passages) -> tuple[str, dict] | None:
+    """Use RAG evidence to select a reviewed click path for route questions."""
+    if not passages or (not settings.navigation_only and not _ROUTE_QUESTION.search(req.message)):
+        return None
+    action = _navigation_for(req, passages)
+    if not action or action.get("matched") != "source":
+        return None
+    entry = navigation.get(action["id"])
+    if not entry or passages[0][1].get("source") not in entry.source_ids:
+        return None
+    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    return entry.directions(locale), action
+
+
+def _blocked_navigation_answer(req: ChatRequest, action: dict | None, scope: dict) -> str:
+    """When a refusal has a reviewed page, give useful clicks without account claims."""
+    if not action or scope.get("category") not in {"personal_data", "transaction"}:
+        return scope["response"]
+    entry = navigation.get(action["id"])
+    if not entry:
+        return scope["response"]
+    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    note = (
+        "سجّل الدخول بنفسك؛ لا أستطيع الاطلاع على سجلك أو إرسال الطلب نيابةً عنك."
+        if locale == "ar" else
+        "Sign in yourself; I cannot access your record or submit the form for you."
+    )
+    return f"{entry.directions(locale)} {note}"
+
+
+def _display_answer(req: ChatRequest, final: str, action: dict | None) -> str:
+    """Show reviewed click directions for route questions, never model menu text."""
+    if action and (settings.navigation_only or _ROUTE_QUESTION.search(req.message)):
+        entry = navigation.get(action["id"])
+        if entry:
+            locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+            return entry.directions(locale)
+    if settings.navigation_only:
+        return _navigation_fallback(req.message)
+    return generate.student_directions(citations.strip(final), req.message)
+
+
+def _navigation_fallback(question: str) -> str:
+    return generate.localized(
+        'In Ritaj, click "Site Map", then choose the page for your topic. '
+        "I cannot verify a more exact path yet.",
+        "في ريتاج: اضغط «Site Map»، ثم اختر الصفحة المناسبة لموضوعك. "
+        "لا أستطيع التحقق من مسار أدق بعد.",
+        question,
+    )
+
+
+def _site_map_action(question: str) -> dict | None:
+    """Keep a reviewed button beside a generic navigation fallback."""
+    entry = navigation.get("site-map")
+    if not entry or navigation.validate_destination(entry.destination) is None:
+        return None
+    locale = generate.localized("en", "ar", question)
+    return {**entry.payload(locale), "confidence": 1.0, "matched": "fallback"}
+
+
+def _cited_passages(passages, answer_text: str):
+    """Only cited evidence may supply a model-assisted navigation button."""
+    indices = {
+        int(number) - 1
+        for group in re.findall(r"\[([\d\s,،]+)\]", answer_text)
+        for number in re.findall(r"\d+", group)
+    }
+    return [passages[i] for i in sorted(indices) if 0 <= i < len(passages)]
+
+
 def _abstain(question: str, log: dict) -> dict:
     """No retrieved source cleared the relevance floor — say so, spend no tokens.
 
     Reaching the LLM with an empty source list invites it to answer from
     parametric memory, which is the one thing a grounded assistant must not do.
     """
-    text = generate.localized(generate.NO_SOURCES, generate.NO_SOURCES_AR, question)
+    text = (_navigation_fallback(question) if settings.navigation_only else
+            generate.localized(generate.NO_SOURCES, generate.NO_SOURCES_AR, question))
     chatlog.record(question, text, verdict="abstained", **log)
-    return {
+    body = {
         "answer": text,
         "repaired": False,
         "abstained": True,
@@ -886,11 +1012,34 @@ def _abstain(question: str, log: dict) -> dict:
         "grounding": {"verdict": "abstained"},
         "links": [],
     }
+    action = _site_map_action(question) if settings.navigation_only else None
+    if action:
+        body["navigation"] = action
+    return body
 
 
 @app.post("/v2/chat")
 @app.post("/chat")
 def chat(req: ChatRequest, request: Request):
+    # Reviewed routes are available during model/corpus startup. Keep the same
+    # network rate limit, and run the scope guard before offering a route.
+    scope = guardrails.check_scope(req.message)
+    calendar_body = _calendar_route(req) if scope["allowed"] else None
+    if calendar_body:
+        ratelimit.check(ratelimit.client_ip(request), req.session_id)
+        chatlog.record(req.message, calendar_body["answer"], verdict="observed_calendar",
+                       user=req.user, session=req.session_id, client=req.client,
+                       request_id=getattr(request.state, "request_id", ""))
+        return calendar_body
+    route = _known_route(req) if scope["allowed"] else None
+    if route:
+        ratelimit.check(ratelimit.client_ip(request), req.session_id)
+        answer_text, action = route
+        return {
+            "answer": answer_text, "repaired": False, "sources": [],
+            "grounding": {"verdict": "reviewed_navigation"},
+            "links": [], "navigation": action,
+        }
     request_id = _admit(request, req)
     _log = dict(user=req.user, session=req.session_id, client=req.client,
                 request_id=request_id)
@@ -908,11 +1057,12 @@ def chat(req: ChatRequest, request: Request):
         }
     # Input guardrail: decline out-of-scope / personal-without-auth / harmful
     # before spending a retrieval + LLM call on them.
-    scope = guardrails.check_scope(req.message)
     if not scope["allowed"]:
-        chatlog.record(req.message, scope["response"], blocked=scope["category"], **_log)
+        action = _navigation_for(req)
+        blocked_answer = _blocked_navigation_answer(req, action, scope)
+        chatlog.record(req.message, blocked_answer, blocked=scope["category"], **_log)
         body = {
-            "answer": scope["response"],
+            "answer": blocked_answer,
             "repaired": False,
             "blocked": scope["category"],
             "sources": [],
@@ -921,7 +1071,6 @@ def chat(req: ChatRequest, request: Request):
         }
         # A refused transaction still deserves the page the student can do it on
         # themselves — refusing and offering are not in tension.
-        action = _navigation_for(req)
         if action:
             body["navigation"] = action
         return body
@@ -939,6 +1088,21 @@ def chat(req: ChatRequest, request: Request):
         passages = retrieve(query, profile=profile)
     if not passages:
         return _abstain(req.message, _log)
+    retrieved_route = _retrieved_route(req, passages)
+    if retrieved_route:
+        answer_text, action = retrieved_route
+        chatlog.record(req.message, answer_text, verdict="source_navigation",
+                       sources=[m.get("source") for _, m in passages],
+                       latency_ms=profile.total_ms, stages=profile.snapshot(), **_log)
+        return {
+            "answer": answer_text, "repaired": False,
+            "sources": _sources(passages),
+            "grounding": {"verdict": "source_navigation"},
+            "links": links.links_for(passages, "[1]"),
+            "navigation": action,
+        }
+    if settings.navigation_only and not _ROUTE_QUESTION.search(req.message):
+        return _abstain(req.message, _log)
     # Provider admission, taken HERE and not at request admission. Everything
     # above this line — the product-info answers, the scope refusal, the
     # navigation offer, and the no-sources abstention — costs no provider tokens
@@ -955,15 +1119,19 @@ def chat(req: ChatRequest, request: Request):
     # Ground-check the text the student actually sees, not the pre-repair draft.
     with profile.span("finalize"):
         final, report, repaired = generate.finalize(draft, clean, req.message)
-    chatlog.record(req.message, final, verdict=report.get("verdict"),
-                   repaired=repaired, injection=injection["detected"],
-                   sources=[m.get("source") for _, m in passages],
-                   latency_ms=profile.total_ms, stages=profile.snapshot(), **_log)
     # Build the page links from the cited (raw) text first, then strip the [n]
     # markers from what the student actually sees.
     page_links = links.links_for(passages, final)
+    nav = _navigation_for(req, _cited_passages(passages, final))
+    shown = _display_answer(req, final, nav)
+    if settings.navigation_only and not nav:
+        nav = _site_map_action(req.message)
+    chatlog.record(req.message, shown, verdict=report.get("verdict"),
+                   repaired=repaired, injection=injection["detected"],
+                   sources=[m.get("source") for _, m in passages],
+                   latency_ms=profile.total_ms, stages=profile.snapshot(), **_log)
     return {
-        "answer": citations.strip(final),
+        "answer": shown,
         "repaired": repaired,
         "sources": _sources(passages),
         "grounding": report,
@@ -977,7 +1145,7 @@ def chat(req: ChatRequest, request: Request):
         # emitted by the model, and no longer a second map to keep in step.
         "links": page_links,
         # Reviewed navigation action, or absent. Never a model-produced URL.
-        **({"navigation": nav} if (nav := _navigation_for(req, passages)) else {}),
+        **({"navigation": nav} if nav else {}),
     }
 
 
@@ -1002,8 +1170,30 @@ def chat_stream_route(req: ChatRequest, request: Request):
     starts. Once the stream is open the only way to report a refusal is an
     `error` event the client may already have rendered tokens ahead of.
     """
-    request_id = _admit(request, req)
     scope = guardrails.check_scope(req.message)
+    calendar_body = _calendar_route(req) if scope["allowed"] else None
+    if calendar_body:
+        ratelimit.check(ratelimit.client_ip(request), req.session_id)
+        request_id = getattr(request.state, "request_id", "")
+        def calendar_events():
+            yield f"data: {json.dumps({'type': 'sources', 'sources': calendar_body['sources']})}\n\n"
+            yield f"data: {json.dumps({'type': 'token', 'text': calendar_body['answer']})}\n\n"
+            yield f"data: {json.dumps({'type': 'grounding', 'grounding': calendar_body['grounding']})}\n\n"
+            yield f"data: {json.dumps({'type': 'links', 'links': calendar_body['links']})}\n\n"
+            yield f"data: {json.dumps({'type': 'navigation', 'action': calendar_body['navigation']})}\n\n"
+            yield f"data: {json.dumps({'type': 'done', 'request_id': request_id})}\n\n"
+        return StreamingResponse(calendar_events(), media_type="text/event-stream")
+    route = _known_route(req) if scope["allowed"] else None
+    if route:
+        ratelimit.check(ratelimit.client_ip(request), req.session_id)
+        answer_text, action = route
+        request_id = getattr(request.state, "request_id", "")
+        def route_events():
+            yield f"data: {json.dumps({'type': 'token', 'text': answer_text})}\n\n"
+            yield f"data: {json.dumps({'type': 'navigation', 'action': action})}\n\n"
+            yield f"data: {json.dumps({'type': 'done', 'request_id': request_id})}\n\n"
+        return StreamingResponse(route_events(), media_type="text/event-stream")
+    request_id = _admit(request, req)
     _log = dict(user=req.user, session=req.session_id, client=req.client,
                 request_id=request_id)
     done = json.dumps({"type": "done", "request_id": request_id})
@@ -1047,10 +1237,11 @@ def chat_stream_route(req: ChatRequest, request: Request):
             return
         # Blocked input: send the decline as the answer and stop — no retrieval.
         if not scope["allowed"]:
-            chatlog.record(req.message, scope["response"], blocked=scope["category"], **_log)
-            yield f"data: {json.dumps({'type': 'blocked', 'category': scope['category'], 'answer': scope['response']})}\n\n"
-            # A refused transaction still gets the page to do it on.
             blocked_action = _navigation_for(req)
+            blocked_answer = _blocked_navigation_answer(req, blocked_action, scope)
+            chatlog.record(req.message, blocked_answer, blocked=scope["category"], **_log)
+            yield f"data: {json.dumps({'type': 'blocked', 'category': scope['category'], 'answer': blocked_answer})}\n\n"
+            # A refused transaction still gets the page to do it on.
             if blocked_action:
                 yield f"data: {json.dumps({'type': 'navigation', 'action': blocked_action})}\n\n"
             yield f"data: {done}\n\n"
@@ -1070,6 +1261,28 @@ def chat_stream_route(req: ChatRequest, request: Request):
             # no quota.
             result = _abstain(req.message, _log)
             yield f"data: {json.dumps({'type': 'blocked', 'category': 'no_sources', 'answer': result['answer']})}\n\n"
+            if result.get("navigation"):
+                yield f"data: {json.dumps({'type': 'navigation', 'action': result['navigation']})}\n\n"
+            yield f"data: {done}\n\n"
+            return
+        retrieved_route = _retrieved_route(req, passages)
+        if retrieved_route:
+            answer_text, action = retrieved_route
+            chatlog.record(req.message, answer_text, verdict="source_navigation",
+                           sources=[m.get("source") for _, m in passages],
+                           latency_ms=profile.total_ms, stages=profile.snapshot(), **_log)
+            yield f"data: {json.dumps({'type': 'sources', 'sources': _sources(passages)})}\n\n"
+            yield f"data: {json.dumps({'type': 'token', 'text': answer_text})}\n\n"
+            yield f"data: {json.dumps({'type': 'grounding', 'grounding': {'verdict': 'source_navigation'}})}\n\n"
+            yield f"data: {json.dumps({'type': 'links', 'links': links.links_for(passages, '[1]')})}\n\n"
+            yield f"data: {json.dumps({'type': 'navigation', 'action': action})}\n\n"
+            yield f"data: {done}\n\n"
+            return
+        if settings.navigation_only and not _ROUTE_QUESTION.search(req.message):
+            result = _abstain(req.message, _log)
+            yield f"data: {json.dumps({'type': 'blocked', 'category': 'no_reviewed_route', 'answer': result['answer']})}\n\n"
+            if result.get("navigation"):
+                yield f"data: {json.dumps({'type': 'navigation', 'action': result['navigation']})}\n\n"
             yield f"data: {done}\n\n"
             return
         # Provider admission, before the first content event. A refusal
@@ -1090,51 +1303,36 @@ def chat_stream_route(req: ChatRequest, request: Request):
         if injection["detected"]:
             yield f"data: {json.dumps({'type': 'injection', 'injection': injection})}\n\n"
         try:
-            # Keep the RAW deltas (with [n] citations) for grounding + links, but
-            # stream the citation-free text to the client via strip_stream.
-            parts = []
-
-            def raw_deltas():
-                for delta in answer_stream(req.message, clean, history):
-                    parts.append(delta)
-                    yield delta
-
-            first = True
-            for shown in citations.strip_stream(raw_deltas()):
-                if first:
-                    readiness.mark("first_token")
-                    # Time to first token is what the student actually waits
-                    # through; everything after it arrives while they are
-                    # already reading. Measured separately from the total for
-                    # that reason.
-                    profile.mark("first_token")
-                    first = False
-                yield f"data: {json.dumps({'type': 'token', 'text': shown})}\n\n"
+            # A streamed draft has not passed grounding, evidence or URL checks.
+            # Hold it until those gates finish; otherwise an injected or invented
+            # instruction reaches the student before a later repair event.
+            draft = "".join(answer_stream(req.message, clean, history))
             profile.mark("last_token")
-            draft = "".join(parts)
             # finalize() re-checks the repaired text, so the verdict sent to the
             # client describes what the client will display.
             with profile.span("finalize"):
                 final, report, repaired = generate.finalize(draft, clean, req.message)
             with profile.span("checks"):
                 checks = answer_checks.run(final, passages, report)
+            action = _navigation_for(req, _cited_passages(passages, final))
+            shown = _display_answer(req, final, action)
+            if settings.navigation_only and not action:
+                action = _site_map_action(req.message)
+            readiness.mark("first_token")
+            profile.mark("first_token")
+            yield f"data: {json.dumps({'type': 'token', 'text': shown})}\n\n"
             yield f"data: {json.dumps({'type': 'grounding', 'grounding': report, 'checks': checks})}\n\n"
-            # The draft was already streamed; if the guardrail rejected it, tell
-            # the client to swap in the safe (citation-free) text.
-            if repaired:
-                yield f"data: {json.dumps({'type': 'repair', 'answer': citations.strip(final)})}\n\n"
             # Page links last (after the answer settles) so they're keyed on the
             # citations actually present in the final text, mirroring grounding.
             yield f"data: {json.dumps({'type': 'links', 'links': links.links_for(passages, final)})}\n\n"
             # Navigation last of the content events: it is an offer to change
             # browser state, so it should follow the answer that justifies it.
-            action = _navigation_for(req, passages)
             if action:
                 yield f"data: {json.dumps({'type': 'navigation', 'action': action})}\n\n"
             # The streamed route recorded no latency at all — which is why 881
             # of 888 logged interactions had none, on the route the extension
             # uses. It records both now, and the stage breakdown with them.
-            chatlog.record(req.message, final, verdict=report.get("verdict"),
+            chatlog.record(req.message, shown, verdict=report.get("verdict"),
                            repaired=repaired, injection=injection["detected"],
                            sources=[m.get("source") for _, m in passages],
                            latency_ms=profile.total_ms, stages=profile.snapshot(),

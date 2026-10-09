@@ -114,7 +114,7 @@ def test_chat_still_refuses_while_not_ready(reset_readiness, monkeypatch):
     with _client() as c:
         r = c.post("/v2/chat", json={"message": "when does registration open?"})
     assert r.status_code == 503
-    assert r.json()["code"] in {"INITIALIZING", "NOT_READY"}
+    assert r.json()["code"] in {"INITIALIZING", "NOT_READY", "NO_CORPUS"}
 
 
 # --- what the routes return ---------------------------------------------------
@@ -336,9 +336,10 @@ def test_a_transient_failure_still_says_try_again(reset_readiness, monkeypatch):
     from ritaj.config import settings
 
     monkeypatch.setattr(settings, "startup_init", True)
-    with _client() as c:
-        readiness._set("failed", error="PROVIDER_UNREACHABLE")
-        r = c.post("/v2/chat", json={"message": "hello"})
+    # No lifespan startup thread: it would replace this injected transient
+    # failure with the local machine's missing-corpus state during the request.
+    readiness._set("failed", error="PROVIDER_UNREACHABLE")
+    r = _client().post("/v2/chat", json={"message": "hello"})
     assert r.status_code == 503
     body = r.json()
     assert body["code"] == "NOT_READY"

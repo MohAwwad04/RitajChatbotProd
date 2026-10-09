@@ -152,16 +152,17 @@ export function resolveLocally(question, actions = BUNDLED_ACTIONS) {
  * security property when the server is the thing that might be wrong.
  */
 export function usableActions(fetched) {
-  const source = Array.isArray(fetched?.actions) && fetched.actions.length > 0
-    ? fetched.actions
-    : BUNDLED_ACTIONS
-  return source.filter((action) => {
-    const problem = destinationProblem(action?.url)
-    if (problem !== null) {
-      console.warn('[ritaj] bundled/fetched action rejected:', problem)
-      return false
-    }
-    return typeof action.id === 'string' && action.id.length > 0
+  // A fresh server response may WITHDRAW entries. It may not rewrite a bundled
+  // label, intent, click path or URL: those fields are displayed as trusted
+  // directions and need an extension review before they change.
+  const offered = Array.isArray(fetched?.actions)
+    ? new Map(fetched.actions.map((action) => [action?.id, action]))
+    : null
+  return BUNDLED_ACTIONS.filter((action) => {
+    if (destinationProblem(action.url) !== null) return false
+    if (!offered) return true
+    const fresh = offered.get(action.id)
+    return fresh?.url === action.url && destinationProblem(fresh.url) === null
   })
 }
 

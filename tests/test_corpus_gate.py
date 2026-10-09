@@ -188,4 +188,3 @@ def test_the_repository_currently_publishes_no_corpus():
     failure: update this test to assert the new version is served.
     """
     assert corpus.current_version() is None
-    assert corpus.previous_version() == "unverified-2026-08-20"

@@ -47,7 +47,7 @@ test('registered destinations are accepted', () => {
     'https://ritaj.birzeit.edu/reg',
     'https://ritaj.birzeit.edu/reg/',
     'https://ritaj.birzeit.edu/academic-calendar',
-    'https://ritaj.birzeit.edu/hemis/courses',
+    'https://ritaj.birzeit.edu/hemis/bu/hierarchy?mode=CB',
     'https://ritaj.birzeit.edu/bzu-msgs/boards',
   ]) {
     assert.equal(destinationProblem(url), null, `should accept ${url}`)
@@ -60,11 +60,12 @@ test('host comparison is case-insensitive but exact', () => {
 })
 
 test('only declared query parameters are permitted', () => {
-  assert.equal(destinationProblem('https://ritaj.birzeit.edu/hemis/courses?term=fall2026'), null)
+  assert.equal(destinationProblem('https://ritaj.birzeit.edu/hemis/bu/hierarchy?mode=CB'), null)
   assert.notEqual(
-    destinationProblem('https://ritaj.birzeit.edu/hemis/courses?redirect=https://attacker.test'),
+    destinationProblem('https://ritaj.birzeit.edu/hemis/bu/hierarchy?mode=CB&redirect=https://attacker.test'),
     null,
   )
+  assert.notEqual(destinationProblem('https://ritaj.birzeit.edu/hemis/bu/hierarchy?mode=other'), null)
   // A path with no declared safe keys accepts none at all.
   assert.notEqual(destinationProblem('https://ritaj.birzeit.edu/reg/?next=/x'), null)
 })

@@ -128,6 +128,9 @@ def entry_points(root: Path) -> list[Path]:
     panel = manifest.get("side_panel", {}).get("default_path")
     if panel:
         entries.append(root / panel)
+    popup = manifest.get("action", {}).get("default_popup")
+    if popup:
+        entries.append(root / popup)
 
     # Other MV3 surfaces, present or not — listed so adding one to the manifest
     # does not need this file changed too.

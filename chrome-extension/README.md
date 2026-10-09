@@ -1,6 +1,6 @@
 # Ritaj Assistant — Chrome extension
 
-A Manifest V3 **side panel** chat that talks to the hosted Ritaj RAG backend
+A Manifest V3 **toolbar popup** chat that talks to the hosted Ritaj RAG backend
 (`https://mohawwad04-ritaj-rag.hf.space`). No build step — plain HTML/CSS/JS
 ES modules, nothing loaded remotely.
 
@@ -8,15 +8,9 @@ It is an **independent student project**, not an official Birzeit service.
 
 ## What it does
 
-- Opens in Chrome's **side panel** when you click the toolbar icon, and stays
-  open while you use Ritaj. (It was a popup until v1.1.0 — a popup closes the
-  moment you click back into the page it just gave you instructions for.)
-- **Scoped to the tab you opened it in**, since v1.3.0. Chrome's default is a
-  window-wide panel, so opening it once docked the assistant beside every tab —
-  including the ones with nothing to do with Ritaj. It now appears only in the
-  tab whose icon you clicked; switch tabs and it hides, switch back and it
-  returns with the conversation intact (that lives in `chrome.storage.local`,
-  not in the panel's DOM). Want it in a second tab? Click the icon there too.
+- Opens a compact 400×600 popup when you click the toolbar icon.
+- Shows a searchable list of reviewed Ritaj pages and gives click directions
+  with a separate **Open page** button.
 - Streams grounded answers about the Ritaj portal, in Arabic or English.
 - Shows each answer's **source**: page name, host, and the date that page was
   captured — with a badge when a source is past its refresh window.
@@ -24,8 +18,7 @@ It is an **independent student project**, not an official Birzeit service.
   `ritaj.birzeit.edu` destinations, opened only after you click it.
 - Keeps the conversation in `chrome.storage.local`, capped at 40 turns / ~120 KB,
   and replays prior turns so follow-ups work. 🗑 erases it completely.
-- ⏹ stops a streaming answer — which matters on a metered provider, where an
-  abandoned stream still spends the day's quota.
+- ⏹ stops a streaming answer when the user closes the popup or requests it.
 
 ## What it will not do
 
@@ -44,9 +37,9 @@ four modules for two and a half weeks (see `CHANGELOG.md`, 1.2.0). Run
 
 | File | Role |
 |---|---|
-| `manifest.json` | MV3: `side_panel`, module service worker, permissions `storage` + `sidePanel` |
-| `service-worker.js` | Scopes the panel to the clicked tab and opens it; the only code that touches `chrome.tabs` |
-| `sidepanel.{html,css,js}` | The chat UI — fluid width, RTL-aware, dark-mode aware |
+| `manifest.json` | MV3: `action.default_popup`, module service worker, `storage` permission |
+| `service-worker.js` | Opens validated navigation destinations; the only code that touches `chrome.tabs` |
+| `sidepanel.{html,css,js}` | The compact popup UI, RTL-aware and dark-mode aware |
 | `config.js` | Backend URL and the message-length limit, kept in step with the server by CI |
 | `navigation.js` | **Independent** destination validation, re-run before any tab is opened |
 | `actions.js` | The page finder: matches a typed phrase to a reviewed destination |
@@ -85,17 +78,13 @@ Then, by hand:
 
 1. Open `chrome://extensions`, enable **Developer mode**.
 2. **Load unpacked** → select this `chrome-extension/` folder.
-3. Pin "Ritaj Assistant" and click its icon — the side panel should open **in
-   that tab only**. Switch to another tab: it should disappear. Switch back: it
-   should return, with the conversation still there.
+3. Pin "Ritaj Assistant" and click its icon. The popup should open. Ask
+   “where are my grades” and check that it gives menu clicks and an Open button.
+4. Switch Arabic and search for “جدولي”; check the right-to-left directions.
+5. Click a reviewed destination. Chrome opens the Ritaj page in a new tab.
 
-Chrome's side panel cannot be opened programmatically by an extension, and
-Playwright has no API for driving it ([playwright#26693]). The automated E2E
-therefore drives the panel *page* directly at its `chrome-extension://` URL and
-checks the service worker separately; the icon-click-opens-the-panel step is the
-one thing that stays a manual check.
-
-[playwright#26693]: https://github.com/microsoft/playwright/issues/26693
+The file name `sidepanel.html` is retained for compatibility; the manifest now
+uses it as `action.default_popup`.
 
 ## Publish to the Chrome Web Store
 
@@ -109,5 +98,5 @@ Build the package from a release tag, never from the working tree:
 python scripts/package_extension.py          # refuses a dirty tree
 ```
 
-**The screenshots in `store/assets/` are stale** — they show the removed popup.
-Recapture before submitting; `store/SUBMISSION.md` §0 explains what is needed.
+**The screenshots in `store/assets/` are stale.** Recapture this version of
+the popup before submitting; `store/SUBMISSION.md` §0 explains what is needed.

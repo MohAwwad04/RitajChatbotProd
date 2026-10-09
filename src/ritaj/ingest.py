@@ -194,6 +194,8 @@ def _source_metadata(source: source_policy.Source) -> dict:
         "effective_to": source.effective_to or "",
         "refresh": source.refresh,
         "content_kind": source.content_kind,
+        "fact_type": source.fact_type or "",
+        "visibility": source.visibility,
         # Snapshot of policy state at build time, so a stored chunk can never
         # claim approval it did not have when it was indexed.
         "approved": bool(source.approved),
@@ -258,7 +260,7 @@ def build_from_sources(sources: list[source_policy.Source] | None = None) -> int
 
 
 def build_from_directory(data_dir: str = "data/quarantine") -> int:
-    """DEVELOPMENT ONLY: index a folder of Markdown/PDF with no provenance.
+    """DEVELOPMENT ONLY: index Markdown/PDF without enforced provenance.
 
     This is how the corpus used to be built, and it is exactly what the source
     policy exists to prevent reaching students: no canonical URL, no approval,
@@ -321,4 +323,5 @@ def build_index(data_dir: str | None = None) -> int:
             "be built. See data/quarantine/README.md for what is required."
         )
     print("No approved sources yet; building the development index instead.")
-    return build_from_directory(data_dir or "data/quarantine")
+    import os  # noqa: PLC0415
+    return build_from_directory(data_dir or os.getenv("LOCAL_DEV_SOURCE_DIR", "data/quarantine"))

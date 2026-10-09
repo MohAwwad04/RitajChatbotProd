@@ -30,7 +30,13 @@ from .embeddings import embed_passages
 SUPPORT_THRESHOLD = 0.62
 MIN_CLAIM_WORDS = 4
 
-_CITE = re.compile(r"\[(\d+)\]")
+# A citation bracket: one or more numbers, separated by an Arabic "،" or ASCII
+# ",", e.g. [1], [12], [1، 2], [1, 2, 3]. Multi-source citations in one bracket
+# are the natural way the model writes them, especially in Arabic — matching
+# only [N] left a sentence like "...[1، 2]." reading as UNCITED, with the "2"
+# then flagged as an invented number and the whole answer withheld.
+_CITE = re.compile(r"\[\s*\d+(?:\s*[,،]\s*\d+)*\s*\]")
+_CITE_NUM = re.compile(r"\d+")
 _SENT_SPLIT = re.compile(r"(?<=[.!?؟])\s+|\n+")
 # Numbers carry the facts this bot must never invent (fees, dates, GPA, phones).
 # Semantic similarity can't tell "JD 125" from "JD 500" — near-identical in
@@ -173,7 +179,7 @@ def check(
 
     details = []
     for i, sent in enumerate(sents):
-        cites = [int(c) for c in _CITE.findall(sent)]
+        cites = [int(n) for bracket in _CITE.findall(sent) for n in _CITE_NUM.findall(bracket)]
         valid = sorted({c for c in cites if 1 <= c <= n})
         invalid = sorted({c for c in cites if c < 1 or c > n})
         if n:

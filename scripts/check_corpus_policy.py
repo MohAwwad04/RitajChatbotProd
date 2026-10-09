@@ -95,14 +95,28 @@ def check_published_artifact() -> tuple[int, int]:
         print(f"  ERROR artifact {version} has no readable manifest.json")
         return 1, 0
 
-    approved_ids = {s["id"] for s in manifest.get("sources", [])}
+    report = source_policy.load_and_validate()
+    approved_sources = {s.id: s for s in report.approved}
+    artifact_sources = {s.get("id"): s for s in manifest.get("sources", [])}
     errors = 0
+    if manifest.get("verified") is not True:
+        print("  ERROR published artifact is not marked verified")
+        errors += 1
+    if set(artifact_sources) != set(approved_sources):
+        print("  ERROR artifact source IDs differ from the currently approved manifest")
+        errors += 1
+    for sid, source in approved_sources.items():
+        record = artifact_sources.get(sid) or {}
+        if record.get("sha256") != source.sha256 or record.get("canonical_url") != source.canonical_url:
+            print(f"  ERROR artifact source {sid} no longer matches approved hash/URL")
+            errors += 1
     chunks_path = directory / "chunks.jsonl"
     if not chunks_path.is_file():
         print(f"  ERROR artifact {version} has no chunks.jsonl")
         return 1, 0
 
     seen = 0
+    chunk_ids: set[str] = set()
     with chunks_path.open(encoding="utf-8") as fh:
         for line_no, line in enumerate(fh, start=1):
             if not line.strip():
@@ -115,6 +129,8 @@ def check_published_artifact() -> tuple[int, int]:
                 errors += 1
                 continue
             meta = row.get("metadata", {})
+            sid = meta.get("source")
+            source = approved_sources.get(sid)
             url = meta.get("url", "")
             host = (urlparse(url).hostname or "") if url else ""
             if host != source_policy.ALLOWED_HOST:
@@ -124,10 +140,23 @@ def check_published_artifact() -> tuple[int, int]:
             if not meta.get("approved"):
                 print(f"  ERROR chunks.jsonl:{line_no} chunk is not marked approved")
                 errors += 1
-            if meta.get("source") not in approved_ids:
-                print(f"  ERROR chunks.jsonl:{line_no} source {meta.get('source')!r} "
-                      "is not in the artifact manifest")
+            if sid not in artifact_sources or source is None:
+                print(f"  ERROR chunks.jsonl:{line_no} source {sid!r} "
+                      "is not currently approved and in the artifact manifest")
                 errors += 1
+            elif url != source.canonical_url or meta.get("fact_type") != source.fact_type:
+                print(f"  ERROR chunks.jsonl:{line_no} source URL/type differs from approval")
+                errors += 1
+            chunk_id = row.get("id")
+            if not isinstance(chunk_id, str) or chunk_id in chunk_ids:
+                print(f"  ERROR chunks.jsonl:{line_no} missing or duplicate chunk id")
+                errors += 1
+            else:
+                chunk_ids.add(chunk_id)
+
+    if seen != manifest.get("chunks"):
+        print("  ERROR artifact chunk count differs from manifest")
+        errors += 1
 
     print(f"artifact: {version} — {seen} chunk(s), {manifest.get('documents')} document(s)")
     return errors, seen

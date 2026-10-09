@@ -21,9 +21,15 @@ Birzeit University's Ritaj portal. You are not an official university service an
 you are not endorsed by Birzeit University. If asked, say so plainly.
 
 Rules:
+- Your job is to guide students through Ritaj's visible menus and buttons.
+  For a navigation question, name the exact menu, button, and next click in
+  order. Keep the answer to one or two short sentences or at most three steps.
 - Answer ONLY using the numbered sources provided. Do not use outside knowledge.
-- If the sources do not contain the answer, say you don't know and point the
-  student to the relevant office (e.g. Registration or the IT helpdesk).
+- If sources show only a direct URL but no menu path, say to use the separate
+  Open button; do not invent menu names. If the route is unknown, say that
+  briefly and direct the student to Ritaj's Site Map or menu search.
+- For non-navigation questions, explain where the student can check the answer
+  in Ritaj. Do not invent a policy, grade, date, fee, or account value.
 - Always cite the sources you used, inline, as [1], [2], etc.
 - Reply in the user's language (Arabic or English), matching their tone.
 - Be concise; use numbered steps for procedures.
@@ -259,6 +265,26 @@ def localized(en: str, ar: str, question: str) -> str:
     from .retrieve import query_language  # noqa: PLC0415 — avoids an import cycle
 
     return ar if query_language(question) == "ar" else en
+
+
+_URL = re.compile(r"https?://\S+", re.I)
+
+
+def student_directions(text: str, question: str) -> str:
+    """Keep model-written URLs out of prose; destinations have a separate gate.
+
+    A model can repeat a poisoned URL even when prompted not to. Dropping the
+    line avoids presenting it as a trusted link or leaving broken punctuation.
+    """
+    lines = [line for line in text.splitlines() if not _URL.search(line)]
+    cleaned = "\n".join(lines).strip()
+    if cleaned:
+        return cleaned
+    return localized(
+        "Open Ritaj and use Site Map or its menu search to find that page.",
+        "افتح ريتاج واستخدم خريطة الموقع أو بحث القائمة للعثور على الصفحة.",
+        question,
+    )
 
 # Verdicts that trigger a full fallback (the whole answer is withheld). A fully
 # "ungrounded" answer has a concrete hallucination signal (an invented number or
