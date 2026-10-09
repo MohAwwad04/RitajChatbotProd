@@ -5,6 +5,16 @@
   "_store_item_id": "Fill both in from the Chrome Web Store developer console the first time this is submitted (the item id is the 32-character string in the dashboard URL). Until then 'submitted' below cannot be verified from inside the repo, and the checks do not pretend otherwise.",
   "releases": [
     {
+      "version": "1.5.0",
+      "built_from": "e4a212b",
+      "built_at": "2026-10-09T16:57:31Z",
+      "package_sha256": "4578fd984e05bd915e9e67dd76d079f30d76c0a822672bd871dca88d9878ef52",
+      "payload_sha256": "28ec3b7ccb415cc229bcb88fde21584119f07a44e31f6f54eef156acbd5d6f74",
+      "file_count": 15,
+      "store_status": "built",
+      "published_at": null
+    },
+    {
       "version": "1.3.1",
       "built_from": "c2c40a9",
       "built_at": "2026-09-13T18:53:46Z",
