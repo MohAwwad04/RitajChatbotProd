@@ -24,7 +24,7 @@ nobody is paged. It runs advisory in CI and blocking at release
 | Duty | Primary | Backup | Access needed |
 |---|---|---|---|
 | Service uptime, Hugging Face deployment | | | HF write token, Space settings |
-| Cloudflare quota, token rotation | | | Cloudflare account, Workers AI scope |
+| Qdrant access and local Ollama capacity | | | Qdrant Cloud account, Space settings |
 | Corpus corrections and refresh | | | Repo write, content-owner contact |
 | Navigation kill switch | | | Repo write, deploy |
 | Privacy and deletion requests | | | Support inbox, log access |
@@ -46,11 +46,10 @@ gap.
 
 | Signal | Healthy | Act when |
 |---|---|---|
-| `budget.neurons_used` | rising steadily through the day | >70% before midday — expansion is outpacing the free tier |
-| `budget.provider_calls` | ~1–2 per student question | ≫2 per question means condensation is firing constantly |
+| `corpus.version` | `20261009-2f25d5a664` while this route release is live | any other version — an unreviewed or stale artifact may be served |
+| `/ready` and Space memory | ready, with 27 route chunks | not ready, restarts, or memory pressure during model load |
 | `llm.circuit.open` | `false` | `true` for more than a few minutes |
 | `concurrency.active_generations` | below the cap | pinned at the cap with `BUSY` in the logs |
-| `corpus.version` | the version you deployed | anything else — a stale artifact is being served |
 | `/ready` `client_addressing.ok` | `true` | `false` — rate limiting is not identifying clients correctly |
 
 From the aggregate log (`/admin/log`): abstention rate, refusal rate, repaired
@@ -78,23 +77,20 @@ Each entry: how you notice, what to do first, and how to confirm recovery.
 **Recovered when:** `/live` 200, `/ready` 200 with the expected corpus version,
 and one Arabic and one English question answer correctly.
 
-### 3.2 Quota exhaustion
+### 3.2 Retrieval overload or unavailable Qdrant
 
-Students see `LLM_BUDGET_EXHAUSTED`. The service is *working as designed* — it
-refused rather than overspending.
+The navigation-only release uses a local Ollama model and remote Qdrant. It does
+not spend Cloudflare neurons. Known reviewed phrases resolve without either
+model call; fuzzy route questions need the embedder, reranker, and Qdrant.
 
-1. `/admin/usage` → is the spend real traffic or one caller?
-2. One caller → check whether `client_addressing.ok` is false; if so the network
-   limit is not identifying clients and `TRUSTED_PROXY_COUNT` is wrong for this
-   host.
-3. Real growth → either lower `MAX_CONCURRENT_GENERATIONS` and the per-network
-   limits to spread the day's allowance, or pause the rollout. **Do not** raise
-   `LLM_DAILY_NEURON_BUDGET` above the provider's free allowance unless someone
-   has agreed to pay.
-4. Reconcile against the Cloudflare dashboard — the neuron conversion is derived
-   from published prices, not reported by the API.
+1. Check `/ready` and the Space runtime logs for Qdrant or model-load errors.
+2. Check Qdrant Cloud health, collection alias `ritaj_current`, and the expected
+   27-point reviewed route collection.
+3. If the service is overloaded, limit request concurrency or pause rollout.
+   Do not point `ritaj_current` at an unverified collection to recover traffic.
 
-**Recovered when:** spend per hour is inside the daily allowance.
+**Recovered when:** `/ready` is 200 and a fuzzy route question reaches the
+correct reviewed destination within the measured latency budget.
 
 ### 3.3 An unsafe or wrong answer
 
@@ -116,8 +112,9 @@ refused rather than overspending.
 Highest severity: this changes browser state.
 
 1. Set `enabled: false` on the action in `data/navigation.yaml` and redeploy.
-   **No Chrome Web Store review is needed** — that is why the switch is
-   server-side.
+   Online clients receive the withdrawal. Bundled offline routes cannot learn a
+   new withdrawal until the extension is updated, so prepare a Store update too
+   if the destination itself is unsafe.
 2. Confirm the action no longer resolves: `python scripts/check_navigation.py`
    and one live request.
 3. Only then investigate whether it was a bad registry entry or a resolver bug.

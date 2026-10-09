@@ -341,7 +341,7 @@ cd ritaj-student-portal && npm run lint && npm run build
 
 ### B. Service
 
-- [ ] `/live` 200 and `/ready` 200 in production.
+- [x] `/live` 200 and `/ready` 200 in production (10 Oct 2026).
 - [ ] **Three consecutive cold starts** inside the host timeout.
       `/ready` reports `timings_ms.listening` — seconds, not minutes.
 - [ ] Base image pinned by digest; dependencies installed `--require-hashes`.
@@ -354,25 +354,25 @@ cd ritaj-student-portal && npm run lint && npm run build
 
 ### C. Data
 
-- [ ] `check_corpus_policy.py --release` exits 0 — the `--release` form is what
+- [x] `check_corpus_policy.py --release` exits 0 — the `--release` form is what
       makes this line mean anything.
-- [ ] Every approved record has a checksum, a fetch date and a named approver.
+- [x] Every approved route record has a checksum, a fetch date and a named approver.
 - [ ] Release-set thresholds in §5 met, with separate AR/EN tables.
 - [ ] Content owner has signed off on sampled answers.
 
 ### D. Extension
 
-- [ ] Permissions are exactly `storage` and `sidePanel`, plus one backend host.
-- [ ] **Screenshots recaptured.** The current ones are dated 6 July and predate
-      the redesign — they show the old red UI, no page finder, no status pill.
-- [ ] Verified against the **live** backend. The E2E suite blackholes the host by
-      design, so this is unproven.
+- [x] Permissions are exactly `storage` plus one backend host; the toolbar uses
+      `action.default_popup` and no side-panel permission.
+- [x] **Screenshots recaptured** from the current 400×600 popup in English and Arabic.
+- [x] Verified against the **live** backend, including a fuzzy RAG route and
+      the reviewed Open button (10 Oct 2026).
 - [ ] ZIP SHA-256 recorded in `release/manifest.json`.
 
 ### E. Privacy and operations
 
-- [ ] Public `/privacy` URL loads from production.
-- [ ] Listing, manifest, code and policy name the same backend, provider and
+- [x] Public `/privacy` URL loads from production.
+- [x] Listing, manifest, code and policy name the same backend, provider and
       data behaviour.
 - [ ] `check_operations.py` exits 0.
 - [ ] Independent / non-endorsed status visible in Arabic and English.

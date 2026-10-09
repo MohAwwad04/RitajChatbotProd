@@ -12,14 +12,15 @@ reviewed menu routes in Qdrant, and Ollama on the backend.
 |---|---|
 | Upload package | build from the release tag (see §7), not from the working tree |
 | Store icon 128×128 | inside the zip (`icons/icon128.png`) |
-| Screenshots ×3 (1280×800) | **must be recaptured** — show the current popup |
+| Screenshots ×3 (1280×800) | `assets/shot1_en.png`, `shot2_ar.png`, `shot3_welcome.png` — captured from the current live popup |
 | Small promo tile 440×280 (optional) | `assets/promo_tile.png` |
 | Privacy policy — public URL | https://mohawwad04-ritaj-rag.hf.space/privacy |
 | Summary (≤132 chars) | from `manifest.json` `description` |
 
-> The screenshots in `assets/` are from an earlier interface. Recapture
-> the current popup in English and Arabic, including one answer with its click
-> directions, source, and **Open …** button.
+> Captured on 10 Oct 2026 from the v1.5.2 popup connected to the running backend.
+> Each image shows the actual 400×600 popup in a browser-rendered Store layout.
+> The English and Arabic examples include reviewed click directions and an
+> **Open …** button. The optional promo tile uses the same current branding.
 
 ## 1. Register (one time)
 
@@ -77,7 +78,7 @@ Information may change — the linked Ritaj page is authoritative.
 
 - **Category:** Education
 - **Language:** English (Arabic text is included in the description above)
-- **Screenshots:** recapture — see §0.
+- **Screenshots:** upload the three current images in `assets/` — see §0.
 - **Homepage URL (optional):** https://mohawwad04-ritaj-rag.hf.space
 
 ### Claims deliberately removed from the old listing
