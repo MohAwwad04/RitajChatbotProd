@@ -20,6 +20,11 @@ Dates are the date of the change, not of a store review.
 
 ---
 
+## 1.5.2 — stable local popup test ID (2026-10-10)
+
+- Includes the existing Chrome Web Store public key in the manifest, so an unpacked local copy has the same extension ID and can contact the allowlisted backend.
+- Validates that the key derives the expected Store item ID before packaging.
+
 ## 1.5.1 — navigation precision and popup test release (2026-10-10)
 
 - Adds reviewed Arabic and English phrasings for schedule, scholarship, and recommendation routes.

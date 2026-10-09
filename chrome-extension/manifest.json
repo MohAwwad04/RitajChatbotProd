@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Ritaj Assistant — Birzeit University (independent)",
   "short_name": "Ritaj Assistant",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "minimum_chrome_version": "116",
   "description": "Independent student-built Ritaj helper. Ask in Arabic or English and open reviewed Ritaj pages. Not an official Birzeit service.",
   "action": {
@@ -30,5 +30,6 @@
   ],
   "host_permissions": [
     "https://mohawwad04-ritaj-rag.hf.space/*"
-  ]
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx3oDASQtMfZirGHr1fLYhHMiMT6bZiYxvv9JPBagEQ1bQeGgwb4vAM0G5ChiMz5l9X6sRXX5BSyL/aXI6+H5vyjbbu8fk4+is0WrSmJ2gubnvbpw7NPunMldsoSl8HzlZHFLE2vI7KX+HFDqEeJMPS7rIkaVpzGYBmdoi2vMqeQsc7uhh20EtjRlx7Zowe6dBOqmVluVcqQUco50g87bxKxPz3Nn+1GVD07epDhsT/RRI1eGkno6jsKClu2SgW+oL44dw8nMT6c5NEs/CBn+CwvGNiCWVIkRBWy1D6adsMOY3QlcFPBzpbtP5OxJah8Ep4OABup+8fmOfa/0AnMslQIDAQAB"
 }

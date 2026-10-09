@@ -3,7 +3,7 @@
 Every field the developer console asks for, ready to copy-paste. The only two
 things this folder can't contain are your Google account and the $5 fee.
 
-**Updated 10 Oct 2026 for v1.5.1.** The extension uses a compact toolbar popup,
+**Updated 10 Oct 2026 for v1.5.2.** The extension uses a compact toolbar popup,
 reviewed menu routes in Qdrant, and Ollama on the backend.
 
 ## 0. What's already prepared

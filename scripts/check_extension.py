@@ -35,6 +35,8 @@ Usage: python scripts/check_extension.py
 from __future__ import annotations
 
 import json
+import base64
+import hashlib
 import re
 import subprocess
 import sys
@@ -76,6 +78,23 @@ def check_manifest() -> int:
     errors = 0
     path = EXT / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
+
+    # Local unpacked tests must use the same origin as the Store item. Chrome
+    # derives the extension ID from the public key's SHA-256 nibbles; the
+    # backend CORS policy admits that ID only. A wrong/missing key otherwise
+    # yields a popup that works offline but silently fails on live RAG queries.
+    key = manifest.get("key", "")
+    try:
+        digest = hashlib.sha256(base64.b64decode(key, validate=True)).digest()[:16]
+        derived_id = "".join(chr(97 + nibble) for byte in digest
+                             for nibble in (byte >> 4, byte & 15))
+        expected_id = json.loads(LEDGER.read_text(encoding="utf-8"))["store_item_id"]
+        if derived_id != expected_id:
+            print("  ERROR manifest public key derives a different Store item ID")
+            errors += 1
+    except (ValueError, KeyError, OSError, json.JSONDecodeError):
+        print("  ERROR manifest public key or Store item ID is missing/invalid")
+        errors += 1
 
     if manifest.get("manifest_version") != 3:
         print("  ERROR manifest_version must be 3")

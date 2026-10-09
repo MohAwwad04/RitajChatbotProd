@@ -74,6 +74,11 @@ extension imports. That check exists because the archive built on 2026-08-20 did
 not, and nothing caught it: a missing file is invisible in a zip listing, a
 checksum and a reproducibility test alike.
 
+The manifest contains the existing Store item's public key. Chrome uses it to
+give an unpacked local copy the same extension ID, so the production backend's
+restricted CORS origin still works during local testing. The private signing
+key is never part of this repository or ZIP.
+
 Then, by hand:
 
 1. Open `chrome://extensions`, enable **Developer mode**.

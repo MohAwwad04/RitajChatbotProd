@@ -120,6 +120,9 @@ async function main() {
     })
 
     const extensionId = new URL(worker.url()).host
+    await check('the unpacked ID matches the backend CORS allowlist', () => {
+      assert.equal(extensionId, 'phdjnedmikdofecgllepojhleillcapj')
+    })
 
     await check('the toolbar action is a popup with minimal permissions', async () => {
       const manifest = await worker.evaluate(() => chrome.runtime.getManifest())
