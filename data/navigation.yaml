@@ -260,6 +260,7 @@
   - where do i find Course Schedule
   - how do i view Course Schedule
   - where is my schedule
+  - where do i find my schedule
   - how do i see my schedule
   - my timetable
   - show me my schedule
@@ -530,6 +531,7 @@
   intents_ar:
   - افتح Scholarship Application
   - طلب منحة
+  - كيف اقدم طلب منحة
   - مساعدة مالية
 - id: official-documents
   label_ar: فتح طلب وثيقة رسمية
@@ -922,6 +924,7 @@
   intents_ar:
   - افتح Recommendation Requests
   - طلب توصية
+  - وين الاقي طلب التوصية
   - رسالة توصية
 - id: final-exams-all
   label_ar: فتح برنامج الامتحانات النهائية العام

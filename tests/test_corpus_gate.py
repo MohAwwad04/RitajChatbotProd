@@ -181,10 +181,10 @@ def test_the_error_code_is_the_one_that_says_retrying_will_not_help():
     assert "page finder" in no_corpus["message"].lower()
 
 
-def test_the_repository_currently_publishes_no_corpus():
-    """The shipped state, asserted so a re-publish is a deliberate act.
-
-    If this fails because a VERIFIED artifact was published, that is the good
-    failure: update this test to assert the new version is served.
-    """
-    assert corpus.current_version() is None
+def test_the_repository_publishes_the_reviewed_navigation_corpus():
+    """Pin the reviewed route artifact so a re-publish is deliberate."""
+    version = corpus.current_version()
+    assert version == "20261009-2f25d5a664"
+    manifest = corpus.manifest(version)
+    assert manifest is not None and manifest["verified"] is True
+    assert manifest["chunks"] == 27

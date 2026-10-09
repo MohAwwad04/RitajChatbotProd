@@ -20,6 +20,11 @@ Dates are the date of the change, not of a store review.
 
 ---
 
+## 1.5.1 — navigation precision and popup test release (2026-10-10)
+
+- Adds reviewed Arabic and English phrasings for schedule, scholarship, and recommendation routes.
+- Keeps the bundled offline route catalog in sync with the deployed server.
+
 ## 1.5.0 — navigation corpus test release (2026-10-09)
 
 - Uses the verified 27-route RAG index on remote Qdrant.

@@ -17,7 +17,7 @@
 //
 // 32 approved destinations.
 
-export const REGISTRY_VERSION = 'ec3439a6c99c'
+export const REGISTRY_VERSION = '623b42531ff6'
 
 export const BUNDLED_ACTIONS = [
     {
@@ -390,6 +390,7 @@ export const BUNDLED_ACTIONS = [
         "where do i find Course Schedule",
         "how do i view Course Schedule",
         "where is my schedule",
+        "where do i find my schedule",
         "how do i see my schedule",
         "my timetable",
         "show me my schedule"
@@ -727,6 +728,7 @@ export const BUNDLED_ACTIONS = [
       "intents_ar": [
         "افتح Recommendation Requests",
         "طلب توصية",
+        "وين الاقي طلب التوصية",
         "رسالة توصية"
       ],
       "intents_en": [
@@ -812,6 +814,7 @@ export const BUNDLED_ACTIONS = [
       "intents_ar": [
         "افتح Scholarship Application",
         "طلب منحة",
+        "كيف اقدم طلب منحة",
         "مساعدة مالية"
       ],
       "intents_en": [

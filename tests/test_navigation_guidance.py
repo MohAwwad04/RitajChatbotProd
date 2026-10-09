@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from starlette.testclient import TestClient
 
 from ritaj import api, generate, guardrails, navigation, readiness
@@ -113,3 +114,12 @@ def test_navigation_only_unknown_topic_uses_site_map_without_llm(monkeypatch):
     body = TestClient(app).post("/v2/chat",
                                 json={"message": "Where is the teleportation office?", "locale": "en"}).json()
     assert body["navigation"]["id"] == "site-map"
+
+
+@pytest.mark.parametrize("question, action_id", [
+    ("Where do I find my schedule on Ritaj?", "course-schedule"),
+    ("وين الاقي طلب التوصية؟", "recommendation-requests"),
+    ("كيف أقدم طلب منحة؟", "scholarship-application"),
+])
+def test_reviewed_phrasings_resolve_without_rag(question, action_id):
+    assert navigation.resolve(question)["id"] == action_id

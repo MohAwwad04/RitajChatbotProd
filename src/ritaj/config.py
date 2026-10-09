@@ -36,7 +36,7 @@ class Settings:
     # for the pilot — see HANDBOOK.md §9 (ADR-001))
     llm_base_url: str = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1")
     llm_api_key: str = os.getenv("LLM_API_KEY", "ollama")
-    llm_model: str = os.getenv("LLM_MODEL", "qwen3:4b-instruct")
+    llm_model: str = os.getenv("LLM_MODEL", "qwen3:0.6b")
 
     # Embeddings (multilingual; must handle Arabic well)
     embed_model: str = os.getenv("EMBED_MODEL", "intfloat/multilingual-e5-large")

@@ -139,7 +139,12 @@ def initialize(*, allow_build: bool | None = None) -> dict:
     started = time.monotonic()
     from .retrieve import retrieve  # noqa: PLC0415 — pulls in the models
 
-    probe = retrieve("registration", k=1)
+    # Use a reviewed, specific route in navigation-only deployments. The broad
+    # word "registration" can be correctly rejected by the route confidence
+    # floor even while the indexed page finder is healthy.
+    probe_question = ("Where do I find my schedule on Ritaj?"
+                      if settings.navigation_only else "registration")
+    probe = retrieve(probe_question, k=1)
     detail["warmup_retrieval_seconds"] = round(time.monotonic() - started, 2)
     if not probe:
         raise RuntimeError("retrieval warm-up returned no passages")

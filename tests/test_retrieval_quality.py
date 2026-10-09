@@ -11,6 +11,7 @@ from datetime import date
 import pytest
 
 from ritaj import answer_checks, generate, guardrails, retrieve, runtime_config
+from ritaj.config import settings
 
 
 def _passage(source, text="Registration opens in week one.", **meta):
@@ -135,6 +136,17 @@ def test_nothing_above_the_floor_means_no_passages(funnel, monkeypatch):
 def test_floor_keeps_a_genuine_match(funnel):
     funnel([_passage("reg")], [1.5])
     assert len(retrieve.retrieve("how do I register?")) == 1
+
+
+def test_navigation_only_requires_positive_route_evidence(funnel, monkeypatch):
+    monkeypatch.setattr(settings, "navigation_only", True)
+    route = _passage("live_route_complaints", "Open Complaints and Suggestions.",
+                     visibility="authenticated-navigation", fact_type="navigation-route")
+    funnel([route], [0.0])
+    assert retrieve.retrieve("Where is the teleportation office?") == []
+
+    funnel([route], [0.79])
+    assert retrieve.retrieve("Where do I find Complaints and Suggestions?") == [route]
 
 
 # --- provenance reaches the model -------------------------------------------

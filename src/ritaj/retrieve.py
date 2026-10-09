@@ -18,6 +18,7 @@ import re
 from datetime import date, datetime, timezone
 
 from . import bm25, intent, readiness, runtime_config, timing, vectorstore
+from .config import settings
 from .embeddings import embed_queries, embed_query
 from .rerank import best_scores, rerank, rerank_scored
 
@@ -250,7 +251,12 @@ def retrieve_scored(
     different things for different questions.
     """
     k = k or runtime_config.get("top_k")
+    # Route notes are short and one good route is enough. Scoring twenty on a
+    # 2-core Space takes ~12s; five scored routes retain the measured schedule
+    # and recommendation matches and take ~4s after warm-up.
     candidates = runtime_config.get("candidates")
+    if settings.navigation_only:
+        candidates = min(candidates, 5)
     on = on or _today()
     prof = timing.of(profile)
 
@@ -282,6 +288,12 @@ def retrieve_scored(
     # is how a confident answer gets built on a passage that merely shares
     # vocabulary with the question.
     floor = runtime_config.get("min_relevance")
+    if settings.navigation_only:
+        # The general corpus floor was calibrated for factual passages. Short
+        # menu notes can rank first with a score of zero for an unrelated page
+        # ("teleportation office" -> Complaints). In the route-only product,
+        # such a guess must fall back to the reviewed Site Map path.
+        floor = max(floor, 0.5)
     kept = [(passage, score) for passage, score in deduped if score >= floor][:k]
 
     readiness.mark("first_retrieval")

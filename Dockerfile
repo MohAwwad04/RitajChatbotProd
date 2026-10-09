@@ -28,7 +28,7 @@ ENV PYTHONUNBUFFERED=1 \
     NAVIGATION_ONLY=1 \
     LLM_BASE_URL=http://127.0.0.1:11434/v1 \
     LLM_API_KEY=ollama \
-    LLM_MODEL=qwen3:4b-instruct \
+    LLM_MODEL=qwen3:0.6b \
     LLM_DAILY_NEURON_BUDGET=0 \
     OLLAMA_HOST=127.0.0.1:11434 \
     OLLAMA_MODELS=/app/.cache/ollama \
@@ -52,14 +52,15 @@ RUN case "$TARGETARCH" in \
       "https://github.com/ollama/ollama/releases/download/v0.34.0/ollama-linux-${TARGETARCH}.tar.zst" \
     && echo "$ollama_sha  /tmp/ollama.tar.zst" | sha256sum -c - \
     && tar --use-compress-program=unzstd -xf /tmp/ollama.tar.zst -C /usr \
+    && rm -rf /usr/lib/ollama/cuda_v12 /usr/lib/ollama/cuda_v13 /usr/lib/ollama/rocm \
     && rm /tmp/ollama.tar.zst
 
 # Bake answer weights into the image. Inference never calls an external model.
 RUN mkdir -p "$OLLAMA_MODELS" \
     && (ollama serve >/tmp/ollama-build.log 2>&1 & pid=$!; \
         for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null && break || sleep 1; done; \
-        ollama pull qwen3:4b-instruct; result=$?; \
-        test "$(ollama list | awk '$1 == "qwen3:4b-instruct" {print $2}')" = "0edcdef34593" || result=1; \
+        ollama pull qwen3:0.6b; result=$?; \
+        test "$(ollama list | awk '$1 == "qwen3:0.6b" {print $2}')" = "7df6b6e09427" || result=1; \
         kill "$pid"; wait "$pid" || true; exit "$result")
 
 # Runtime dependencies from a locked, fully hashed resolution.
@@ -112,8 +113,11 @@ COPY data ./data
 COPY scripts ./scripts
 COPY ritaj-student-portal/dist ./ritaj-student-portal/dist
 
-# HF Spaces runs as a non-root user (UID 1000): make caches/app readable+writable.
-RUN chmod +x scripts/start.sh && chmod -R 777 /app/.cache
+# HF Spaces runs as UID 1000. The baked weights are already world-readable;
+# only the top-level cache directories need to accept runtime files. Recursive
+# chmod copies every weight into a new Docker layer (~7 GB), exhausting the
+# free Space builder while it pushes the image.
+RUN chmod +x scripts/start.sh && chmod 777 /app/.cache /app/.cache/hf /app/.cache/ollama
 
 # HF Spaces serves on 7860; start.sh binds uvicorn to $PORT (default 7860).
 EXPOSE 7860
