@@ -4,7 +4,7 @@ import json
 
 from starlette.testclient import TestClient
 
-from ritaj import generate, guardrails, navigation, readiness
+from ritaj import api, generate, guardrails, navigation, readiness
 from ritaj.api import ChatRequest, _abstain, _display_answer, _retrieved_route, app
 from ritaj.config import settings
 
@@ -77,3 +77,39 @@ def test_navigation_only_abstention_keeps_reviewed_site_map_button(monkeypatch):
     assert 'click "Site Map"' in body["answer"]
     assert body["navigation"]["id"] == "site-map"
     assert body["navigation"]["url"] == "https://ritaj.birzeit.edu/site-map"
+
+
+def test_navigation_rag_uses_one_approved_route_without_llm(monkeypatch):
+    monkeypatch.setattr(settings, "navigation_only", True)
+    monkeypatch.setattr(api, "_admit", lambda *args: "test-request")
+    monkeypatch.setattr(api, "_require_provider", lambda: (_ for _ in ()).throw(
+        AssertionError("navigation must not invoke the answer model")))
+    seen = []
+    passage = ("Reviewed route note", {"source": "live_route_recommendation_requests",
+                                        "approved": True,
+                                        "url": "https://ritaj.birzeit.edu/student/forms/recommendation"})
+    def fake_retrieve(query, k=None, profile=None):
+        seen.append((query, k))
+        return [passage]
+    monkeypatch.setattr(api, "retrieve", fake_retrieve)
+    question = "Where do I send a request for a recommendation from an instructor?"
+
+    body = TestClient(app).post("/v2/chat", json={"message": question, "locale": "en"}).json()
+    assert body["navigation"]["id"] == "recommendation-requests"
+    assert 'click "Recommendation Requests"' in body["answer"]
+    response = TestClient(app).post("/v2/chat/stream",
+                                    json={"message": question, "locale": "en"})
+    assert response.status_code == 200
+    assert '"id": "recommendation-requests"' in response.text
+    assert seen == [(question, 1), (question, 1)]
+
+
+def test_navigation_only_unknown_topic_uses_site_map_without_llm(monkeypatch):
+    monkeypatch.setattr(settings, "navigation_only", True)
+    monkeypatch.setattr(api, "_admit", lambda *args: "test-request")
+    monkeypatch.setattr(api, "_require_provider", lambda: (_ for _ in ()).throw(
+        AssertionError("unknown route must not invoke the answer model")))
+    monkeypatch.setattr(api, "retrieve", lambda *args, **kwargs: [])
+    body = TestClient(app).post("/v2/chat",
+                                json={"message": "Where is the teleportation office?", "locale": "en"}).json()
+    assert body["navigation"]["id"] == "site-map"

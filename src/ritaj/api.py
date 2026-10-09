@@ -1074,6 +1074,8 @@ def chat(req: ChatRequest, request: Request):
         if action:
             body["navigation"] = action
         return body
+    if settings.navigation_only and not _ROUTE_QUESTION.search(req.message):
+        return _abstain(req.message, _log)
     # Conversation memory: retrieval sees a standalone rewrite of follow-ups;
     # generation sees the actual prior turns.
     history = _bounded_history(req)
@@ -1083,9 +1085,10 @@ def chat(req: ChatRequest, request: Request):
     # stages that turned out to be worth measuring.
     profile = timing.Profile()
     with profile.span("condense"):
-        query = generate.condense(req.message, history)
+        query = req.message if settings.navigation_only else generate.condense(req.message, history)
     with profile.span("retrieve"):
-        passages = retrieve(query, profile=profile)
+        passages = retrieve(query, k=1 if settings.navigation_only else None,
+                            profile=profile)
     if not passages:
         return _abstain(req.message, _log)
     retrieved_route = _retrieved_route(req, passages)
@@ -1101,7 +1104,7 @@ def chat(req: ChatRequest, request: Request):
             "links": links.links_for(passages, "[1]"),
             "navigation": action,
         }
-    if settings.navigation_only and not _ROUTE_QUESTION.search(req.message):
+    if settings.navigation_only:
         return _abstain(req.message, _log)
     # Provider admission, taken HERE and not at request admission. Everything
     # above this line — the product-info answers, the scope refusal, the
@@ -1247,14 +1250,23 @@ def chat_stream_route(req: ChatRequest, request: Request):
             yield f"data: {done}\n\n"
             return
 
+        if settings.navigation_only and not _ROUTE_QUESTION.search(req.message):
+            result = _abstain(req.message, _log)
+            yield f"data: {json.dumps({'type': 'blocked', 'category': 'no_reviewed_route', 'answer': result['answer']})}\n\n"
+            if result.get("navigation"):
+                yield f"data: {json.dumps({'type': 'navigation', 'action': result['navigation']})}\n\n"
+            yield f"data: {done}\n\n"
+            return
+
         # Conversation memory: retrieval sees a standalone rewrite of follow-ups;
         # generation sees the actual prior turns.
         history = _bounded_history(req)
         profile = timing.Profile()
         with profile.span("condense"):
-            query = generate.condense(req.message, history)
+            query = req.message if settings.navigation_only else generate.condense(req.message, history)
         with profile.span("retrieve"):
-            passages = retrieve(query, profile=profile)
+            passages = retrieve(query, k=1 if settings.navigation_only else None,
+                                profile=profile)
         if not passages:
             # Nothing cleared the abstention floor. Emit the decline as the
             # answer and stop — no LLM call, so an unanswerable question costs
@@ -1278,7 +1290,7 @@ def chat_stream_route(req: ChatRequest, request: Request):
             yield f"data: {json.dumps({'type': 'navigation', 'action': action})}\n\n"
             yield f"data: {done}\n\n"
             return
-        if settings.navigation_only and not _ROUTE_QUESTION.search(req.message):
+        if settings.navigation_only:
             result = _abstain(req.message, _log)
             yield f"data: {json.dumps({'type': 'blocked', 'category': 'no_reviewed_route', 'answer': result['answer']})}\n\n"
             if result.get("navigation"):
