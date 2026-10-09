@@ -57,6 +57,16 @@ def funnel(monkeypatch):
 
 
 # --- language + date preferences --------------------------------------------
+def test_approved_navigation_routes_are_visible_but_other_signed_in_content_is_not():
+    route = {"visibility": "authenticated-navigation", "fact_type": "navigation-route",
+             "approved": True}
+    assert retrieve._visible(route)
+    assert not retrieve._visible({**route, "approved": False})
+    assert not retrieve._visible({**route, "fact_type": "calendar"})
+    assert not retrieve._visible({"visibility": "authenticated-personal",
+                                  "fact_type": "navigation-route", "approved": True})
+
+
 def test_arabic_question_prefers_arabic_sources(funnel):
     english = _passage("reg-en", "Registration opens in week one.", language="en")
     arabic = _passage("reg-ar", "يبدأ التسجيل في الأسبوع الأول.", language="ar")

@@ -100,7 +100,12 @@ def _visible(meta: dict) -> bool:
     (data/quarantine) does not, and the two must never be confused at answer
     time. This is the last gate before text reaches a prompt.
     """
-    return meta.get("visibility", "public") == "public"
+    visibility = meta.get("visibility", "public")
+    return visibility == "public" or (
+        visibility == "authenticated-navigation"
+        and meta.get("fact_type") == "navigation-route"
+        and meta.get("approved") is True
+    )
 
 
 def _effective_penalty(meta: dict, asked_years: set[str], on: date) -> float:
