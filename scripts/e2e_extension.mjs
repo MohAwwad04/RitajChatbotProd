@@ -65,6 +65,27 @@ function check(name, fn) {
     })
 }
 
+async function assertReplyLayout(locator, locale) {
+  const layout = await locator.evaluate((el) => {
+    const bubble = el.getBoundingClientRect()
+    const thread = el.parentElement.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    return {
+      dir: el.dir, lang: el.lang, direction: style.direction,
+      textAlign: style.textAlign,
+      leftGap: bubble.left - thread.left,
+      rightGap: thread.right - bubble.right,
+    }
+  })
+  const rtl = locale === 'ar'
+  assert.equal(layout.dir, rtl ? 'rtl' : 'ltr')
+  assert.equal(layout.lang, locale)
+  assert.equal(layout.direction, rtl ? 'rtl' : 'ltr')
+  assert.equal(layout.textAlign, rtl ? 'right' : 'left')
+  assert.ok(rtl ? layout.rightGap < layout.leftGap : layout.leftGap < layout.rightGap,
+    `reply is on the wrong side of the popup: ${JSON.stringify(layout)}`)
+}
+
 async function main() {
   if (!existsSync(path.join(EXT, 'manifest.json'))) {
     throw new Error(`no extension at ${EXT}`)
@@ -185,6 +206,14 @@ async function main() {
       await reply.waitFor()
       assert.match(await reply.innerText(), /في ريتاج:.*اضغط/s)
       assert.match(await reply.locator('.nav-action button').innerText(), /فتح طلب توصية/)
+      await assertReplyLayout(reply, 'ar')
+      assert.equal(await panel.locator('#thread .msg--user').last().getAttribute('dir'), 'rtl')
+      await panel.click('#lang-toggle')
+      await assertReplyLayout(reply, 'ar')
+      await panel.reload()
+      await reply.waitFor()
+      await assertReplyLayout(reply, 'ar')
+      await panel.click('#lang-toggle')
       await panel.click('#new-chat')
     })
 
@@ -196,8 +225,10 @@ async function main() {
       await reply.waitFor()
       assert.match(await reply.innerText(), /In Ritaj, click/)
       assert.equal(await reply.locator('.nav-action button').innerText(), 'Open Course Schedule')
-      await panel.click('#new-chat')
+      await assertReplyLayout(reply, 'en')
       await panel.click('#lang-toggle')
+      await assertReplyLayout(reply, 'en')
+      await panel.click('#new-chat')
     })
 
     await check('the popup does not scroll horizontally at 400px', async () => {

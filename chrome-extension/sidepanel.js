@@ -602,6 +602,11 @@ async function refreshCapabilities() {
 function addBubble(role, content, turn) {
   const div = document.createElement('div')
   div.className = `msg msg--${role}`
+  // Each turn keeps its own reading direction when the interface language
+  // changes. Streamed replies use the question's locale from their first token.
+  const messageLocale = turn?.locale || queryLanguage(content)
+  div.lang = messageLocale
+  div.dir = messageLocale === 'ar' ? 'rtl' : 'ltr'
   const text = document.createElement('div')
   text.textContent = content
   div.appendChild(text)
@@ -622,6 +627,7 @@ function renderThread() {
   if (!turns.length) {
     const w = document.createElement('div')
     w.className = 'welcome'
+    w.dir = s.dir
     w.textContent = s.welcome
     thread().appendChild(w)
     renderSuggestions()
@@ -813,6 +819,7 @@ async function send(preset) {
 
   const spinner = document.createElement('div')
   spinner.className = 'thinking'
+  spinner.dir = replyLocale === 'ar' ? 'rtl' : 'ltr'
   spinner.textContent = S().thinking
   thread().appendChild(spinner)
   thread().scrollTop = thread().scrollHeight
@@ -828,7 +835,7 @@ async function send(preset) {
     turn.content = stripCitations(full)
     if (!bubble) {
       spinner.remove()
-      const made = addBubble('assistant', turn.content)
+      const made = addBubble('assistant', turn.content, turn)
       bubble = made.bubble
       textNode = made.text
       announce(S().answering)

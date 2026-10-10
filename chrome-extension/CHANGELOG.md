@@ -20,6 +20,11 @@ Dates are the date of the change, not of a store review.
 
 ---
 
+## 1.5.4 — message direction follows reply language (2026-10-11)
+
+- Arabic replies read right to left and sit on the right side of the popup, even when the interface is English. English replies stay left to right in an Arabic interface.
+- Each saved message keeps its own direction after switching the interface language or reopening the popup. Streamed answers use the question language from their first token.
+
 ## 1.5.3 — reply language follows the question (2026-10-11)
 
 - Arabic questions get Arabic directions and Open button copy even when the popup interface is English; English questions work the same way in an Arabic interface.

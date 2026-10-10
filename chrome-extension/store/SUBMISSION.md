@@ -3,7 +3,7 @@
 Every field the developer console asks for, ready to copy-paste. The only two
 things this folder can't contain are your Google account and the $5 fee.
 
-**Updated 11 Oct 2026 for v1.5.3.** The extension uses a compact toolbar popup,
+**Updated 11 Oct 2026 for v1.5.4.** The extension uses a compact toolbar popup,
 reviewed menu routes in Qdrant, and Ollama on the backend.
 
 ## 0. What's already prepared
@@ -18,7 +18,7 @@ reviewed menu routes in Qdrant, and Ollama on the backend.
 | Summary (≤132 chars) | from `manifest.json` `description` |
 
 > Captured on 10 Oct 2026 from the v1.5.2 popup connected to the running backend.
-> v1.5.3 changes reply-language selection without changing this layout.
+> v1.5.4 also aligns each Arabic reply right to left, independently of the interface language. The Store examples already show Arabic in the Arabic interface.
 > Each image shows the actual 400×600 popup in a browser-rendered Store layout.
 > The English and Arabic examples include reviewed click directions and an
 > **Open …** button. The optional promo tile uses the same current branding.
@@ -171,7 +171,7 @@ Verify the package before submitting — the artifact, not the source directory:
 python scripts/check_extension.py                 # incl. package completeness
 python scripts/secret_inventory.py --scan-only    # scans the built ZIP too
 unzip -q ritaj-assistant-extension.zip -d /tmp/pkg
-node scripts/e2e_extension.mjs /tmp/pkg           # 16 checks in real Chromium
+node scripts/e2e_extension.mjs /tmp/pkg           # 26 checks in real Chromium
 ```
 
 Run the E2E against the **unzipped package**, not `chrome-extension/`. Those are

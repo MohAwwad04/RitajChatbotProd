@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Ritaj Assistant — Birzeit University (independent)",
   "short_name": "Ritaj Assistant",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "minimum_chrome_version": "116",
   "description": "Independent student-built Ritaj helper. Ask in Arabic or English and open reviewed Ritaj pages. Not an official Birzeit service.",
   "action": {
