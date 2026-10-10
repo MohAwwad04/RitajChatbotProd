@@ -3,7 +3,7 @@
 Every field the developer console asks for, ready to copy-paste. The only two
 things this folder can't contain are your Google account and the $5 fee.
 
-**Updated 10 Oct 2026 for v1.5.2.** The extension uses a compact toolbar popup,
+**Updated 11 Oct 2026 for v1.5.3.** The extension uses a compact toolbar popup,
 reviewed menu routes in Qdrant, and Ollama on the backend.
 
 ## 0. What's already prepared
@@ -18,6 +18,7 @@ reviewed menu routes in Qdrant, and Ollama on the backend.
 | Summary (≤132 chars) | from `manifest.json` `description` |
 
 > Captured on 10 Oct 2026 from the v1.5.2 popup connected to the running backend.
+> v1.5.3 changes reply-language selection without changing this layout.
 > Each image shows the actual 400×600 popup in a browser-rendered Store layout.
 > The English and Arabic examples include reviewed click directions and an
 > **Open …** button. The optional promo tile uses the same current branding.
@@ -104,7 +105,7 @@ Answers user-typed questions about Birzeit University's Ritaj student portal by 
 ```
 storage — Stores the user's chat history and language preference locally (chrome.storage.local), capped at 40 turns, so the conversation survives closing and reopening the popup. It is never synced and recent conversation turns accompany the user's next question. The user can erase it with the Clear history button. The popup needs no separate permission.
 
-Host permission (https://mohawwad04-ritaj-rag.hf.space/*) — This is the extension's own backend, and the only host it contacts. Each typed question, plus up to the last 8 turns of the same conversation, a random session id and the chosen language, is sent to it to generate the cited answer. No page data of any kind is sent.
+Host permission (https://mohawwad04-ritaj-rag.hf.space/*) — This is the extension's own backend, and the only host it contacts. Each typed question, plus up to the last 8 turns of the same conversation, a random session id and the question's detected language, is sent to it for an answer. No page data of any kind is sent.
 ```
 
 - **Why no `tabs` permission:** the extension opens tabs with `chrome.tabs.create`

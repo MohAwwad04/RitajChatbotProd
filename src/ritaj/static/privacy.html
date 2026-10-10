@@ -71,7 +71,7 @@
       <li>a random session id generated in your browser, which groups one conversation's
         turns. It is not derived from anything about you, and it is replaced when you
         start a new chat or clear history;</li>
-      <li>the language you have selected (<code>ar</code> or <code>en</code>);</li>
+      <li>the language detected from your question (<code>ar</code> or <code>en</code>);</li>
       <li>a client label, so we can tell extension traffic from web traffic.</li>
     </ul>
     <p><strong>Nothing else.</strong> The extension does <strong>not</strong> send the page
@@ -80,10 +80,10 @@
     read any of those — see section 6.</p>
 
     <h2>2. Who processes your message</h2>
-    <p>To compose an answer, your message and reviewed Ritaj route notes are
-    processed by <strong>Ollama</strong> running the Qwen3 4B Instruct model on the
-    same server as this assistant. The question and retrieved excerpts stay on that
-    server for inference; they are not sent to an external model provider.</p>
+    <p>Reviewed Ritaj route notes are selected using a local embedding model, a local
+    reranker, and remote Qdrant. Known routes are matched directly. The server also
+    hosts <strong>Ollama</strong> with <code>qwen3:0.6b</code>, but navigation-only
+    answers do not call it. Your question is not sent to an external model provider.</p>
 
     <h2>3. What is stored on your device</h2>
     <p>Your conversation and language preference are stored in
@@ -184,16 +184,16 @@
     <h2>1. ما يُرسَل إلى خادمنا</h2>
     <p>عند إرسال رسالة تُرسِل الإضافة: نص رسالتك، وحتى آخر 8 مداخلات من المحادثة الحالية،
     ومعرّف جلسة عشوائي يُنشأ في متصفحك لتجميع مداخلات المحادثة الواحدة، واللغة التي
-    اخترتها.</p>
+    تُحدَّد من نص سؤالك.</p>
     <p><strong>ولا شيء غير ذلك.</strong> لا تُرسِل الإضافة الصفحة التي تتصفحها ولا عنوانها
     ولا محتواها ولا ملفات تعريف الارتباط ولا جلسة دخولك ولا ما تكتبه في النماذج ولا رقمك
     الجامعي ولا سجل تصفحك، ولا تملك أصلاً الصلاحيات اللازمة لقراءة أي من ذلك.</p>
 
     <h2>2. من يعالج رسالتك</h2>
-    <p>لصياغة الإجابة تُرسَل رسالتك وملاحظات المسارات التي تمت مراجعتها إلى
-    <strong>Ollama</strong> الذي يشغّل نموذج Qwen3 4B Instruct على خادم المساعد نفسه.
-    يبقى السؤال والمقاطع المسترجعة على الخادم أثناء صياغة الإجابة، ولا تُرسل إلى
-    مزوّد خارجي للنموذج.</p>
+    <p>تُختار ملاحظات مسارات ريتاج التي تمت مراجعتها باستخدام نموذج تضمين محلي، وإعادة
+    ترتيب محلية، وقاعدة Qdrant البعيدة. تُطابَق المسارات المعروفة مباشرةً. يستضيف
+    الخادم أيضاً <strong>Ollama</strong> مع نموذج <code>qwen3:0.6b</code>، لكن إجابات
+    الملاحة الحالية لا تستدعيه. لا يُرسل سؤالك إلى مزوّد نموذج خارجي.</p>
 
     <h2>3. ما يُخزَّن على جهازك</h2>
     <p>تُحفظ محادثتك وتفضيل اللغة في <code>chrome.storage.local</code> على جهازك فقط، ولا

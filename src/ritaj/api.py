@@ -32,7 +32,7 @@ from . import (
 )
 from .config import settings
 from .generate import answer, answer_stream, repair
-from .retrieve import retrieve, trace
+from .retrieve import query_language, retrieve, trace
 
 log = logging.getLogger("ritaj.api")
 
@@ -248,8 +248,9 @@ class ChatRequest(BaseModel):
     # conversation's turns and see which client a question came from.
     session_id: str | None = Field(default=None, max_length=100)
     client: str | None = Field(default=None, max_length=40)
-    # v2 additions. `locale` picks the language of fixed responses when the
-    # message itself is ambiguous. `current_ritaj_path` is accepted for forward
+    # v2 additions. Keep `locale` for older clients; reply language follows
+    # the message even when a client sends its interface language.
+    # `current_ritaj_path` is accepted for forward
     # compatibility and deliberately unused: the first release sends no browsing
     # context at all, which is what lets the store listing say so (Phase 8).
     locale: Literal["ar", "en"] | None = None
@@ -624,7 +625,7 @@ def navigation_resolve(req: NavigationResolveRequest, request: Request):
     human already approved, which is the ADR-002 rule stated as an endpoint.
     """
     ratelimit.check(ratelimit.client_ip(request), req.session_id)
-    action = navigation.resolve(req.message, None, req.locale or "en")
+    action = navigation.resolve(req.message, None, query_language(req.message))
     return {"action": action, "version": navigation.registry_version()}
 
 
@@ -859,7 +860,7 @@ def _navigation_for(req: ChatRequest, passages=None) -> dict | None:
     resolver's output less trustworthy, on the one code path where being wrong
     changes the student's browser rather than just their information.
     """
-    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    locale = query_language(req.message)
     try:
         action = navigation.resolve(req.message, passages, locale)
     except Exception:  # noqa: BLE001 — navigation must never break answering
@@ -880,7 +881,7 @@ def _known_route(req: ChatRequest) -> tuple[str, dict] | None:
     RAG, where source evidence is still required. The URL is always returned
     separately from the prose so a model cannot invent a destination.
     """
-    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    locale = query_language(req.message)
     action = _navigation_for(req)
     if not action or action.get("matched") != "intent":
         return None
@@ -894,7 +895,7 @@ def _calendar_route(req: ChatRequest) -> dict | None:
     """Observed current calendar fact plus the reviewed path to check it."""
     if not settings.navigation_only:
         return None
-    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    locale = query_language(req.message)
     fact = calendar.answer(req.message, locale)
     entry = navigation.get("academic-calendar")
     if not fact or not entry or navigation.validate_destination(entry.destination) is None:
@@ -934,7 +935,7 @@ def _retrieved_route(req: ChatRequest, passages) -> tuple[str, dict] | None:
     entry = navigation.get(action["id"])
     if not entry or passages[0][1].get("source") not in entry.source_ids:
         return None
-    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    locale = query_language(req.message)
     return entry.directions(locale), action
 
 
@@ -945,7 +946,7 @@ def _blocked_navigation_answer(req: ChatRequest, action: dict | None, scope: dic
     entry = navigation.get(action["id"])
     if not entry:
         return scope["response"]
-    locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+    locale = query_language(req.message)
     note = (
         "سجّل الدخول بنفسك؛ لا أستطيع الاطلاع على سجلك أو إرسال الطلب نيابةً عنك."
         if locale == "ar" else
@@ -959,7 +960,7 @@ def _display_answer(req: ChatRequest, final: str, action: dict | None) -> str:
     if action and (settings.navigation_only or _ROUTE_QUESTION.search(req.message)):
         entry = navigation.get(action["id"])
         if entry:
-            locale = req.locale or ("ar" if generate.localized("en", "ar", req.message) == "ar" else "en")
+            locale = query_language(req.message)
             return entry.directions(locale)
     if settings.navigation_only:
         return _navigation_fallback(req.message)

@@ -178,6 +178,28 @@ async function main() {
       assert.equal(await panel.evaluate(() => document.documentElement.dir), 'ltr')
     })
 
+    await check('Arabic question gets Arabic directions while the interface is English', async () => {
+      await panel.fill('#input', 'وين الاقي طلب التوصية؟')
+      await panel.click('#send')
+      const reply = panel.locator('#thread .msg--assistant').last()
+      await reply.waitFor()
+      assert.match(await reply.innerText(), /في ريتاج:.*اضغط/s)
+      assert.match(await reply.locator('.nav-action button').innerText(), /فتح طلب توصية/)
+      await panel.click('#new-chat')
+    })
+
+    await check('English question gets English directions while the interface is Arabic', async () => {
+      await panel.click('#lang-toggle')
+      await panel.fill('#input', 'Where do I find my schedule?')
+      await panel.click('#send')
+      const reply = panel.locator('#thread .msg--assistant').last()
+      await reply.waitFor()
+      assert.match(await reply.innerText(), /In Ritaj, click/)
+      assert.equal(await reply.locator('.nav-action button').innerText(), 'Open Course Schedule')
+      await panel.click('#new-chat')
+      await panel.click('#lang-toggle')
+    })
+
     await check('the popup does not scroll horizontally at 400px', async () => {
       for (const width of [400]) {
         await panel.setViewportSize({ width, height: 620 })

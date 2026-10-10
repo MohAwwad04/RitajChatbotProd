@@ -24,7 +24,7 @@ When you send a message, the extension sends:
 - a random session id generated in your browser, which groups one conversation's
   turns. It is not derived from anything about you, and it is replaced when you
   start a new chat or clear history;
-- the language you have selected (`ar` or `en`);
+- the language detected from your question (`ar` or `en`);
 - the label `chrome-extension`, so we can tell extension traffic from web traffic.
 
 **Nothing else.** In particular the extension does **not** send the page you are
@@ -36,10 +36,10 @@ The web version sends the same fields with a different client label.
 
 ## 2. Who processes your message
 
-To compose an answer, your message and reviewed Ritaj route notes are
-processed by **Ollama** running Qwen3 4B Instruct on the same server as this
-assistant. The question and retrieved excerpts stay on that server for inference;
-they are not sent to an external model provider.
+Reviewed Ritaj route notes are selected using a local embedding model, a local
+reranker, and remote Qdrant. Known routes are matched directly. The server also
+hosts **Ollama** with `qwen3:0.6b`, but navigation-only answers do not call it.
+Your question is not sent to an external model provider.
 
 ## 3. What is stored on your device
 
@@ -160,7 +160,7 @@ is no server-side account to delete, because we do not create one.
 
 عند إرسال رسالة تُرسِل الإضافة: نص رسالتك، وحتى آخر 8 مداخلات من المحادثة الحالية،
 ومعرّف جلسة عشوائي يُنشأ في متصفحك لتجميع مداخلات المحادثة الواحدة، واللغة التي
-اخترتها.
+تُحدَّد من نص سؤالك.
 
 **ولا شيء غير ذلك.** لا تُرسِل الإضافة الصفحة التي تتصفحها ولا عنوانها ولا محتواها
 ولا ملفات تعريف الارتباط ولا جلسة دخولك ولا ما تكتبه في النماذج ولا رقمك الجامعي
@@ -168,8 +168,10 @@ is no server-side account to delete, because we do not create one.
 
 ## 2. من يعالج رسالتك
 
-لصياغة الإجابة تُرسَل رسالتك وملاحظات المسارات التي تمت مراجعتها إلى **Ollama** الذي يشغّل نموذج Qwen3 4B Instruct على خادم المساعد نفسه. يبقى السؤال
-والمقاطع المسترجعة على الخادم أثناء صياغة الإجابة، ولا تُرسل إلى مزوّد خارجي للنموذج.
+تُختار ملاحظات مسارات ريتاج التي تمت مراجعتها باستخدام نموذج تضمين محلي، وإعادة ترتيب
+محلية، وقاعدة Qdrant البعيدة. تُطابَق المسارات المعروفة مباشرةً. يستضيف الخادم أيضاً
+**Ollama** مع نموذج `qwen3:0.6b`، لكن إجابات الملاحة الحالية لا تستدعيه. لا يُرسل
+سؤالك إلى مزوّد نموذج خارجي.
 
 ## 3. ما يُخزَّن على جهازك
 

@@ -20,6 +20,11 @@ Dates are the date of the change, not of a store review.
 
 ---
 
+## 1.5.3 — reply language follows the question (2026-10-11)
+
+- Arabic questions get Arabic directions and Open button copy even when the popup interface is English; English questions work the same way in an Arabic interface.
+- Sends the detected question language to the backend for streamed answers. The backend also detects it independently, so older clients cannot force the wrong reply language through a stored UI preference.
+
 ## 1.5.2 — stable local popup test ID (2026-10-10)
 
 - Includes the existing Chrome Web Store public key in the manifest, so an unpacked local copy has the same extension ID and can contact the allowlisted backend.

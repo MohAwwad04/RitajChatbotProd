@@ -35,6 +35,28 @@ def test_arabic_route_and_stream_answer_without_model(monkeypatch):
     assert '"type": "navigation"' in response.text
 
 
+@pytest.mark.parametrize("message,sent_locale,expected,button", [
+    ("وين جدولي", "en", "في ريتاج: اضغط", "فتح جدولي"),
+    ("Where do I find my schedule?", "ar", 'In Ritaj, click', "Open Course Schedule"),
+])
+def test_query_language_overrides_client_interface_locale(
+    monkeypatch, message, sent_locale, expected, button
+):
+    monkeypatch.setattr(api.ratelimit, "check", lambda *args: None)
+    client = TestClient(app)
+    payload = {"message": message, "locale": sent_locale}
+    body = client.post("/v2/chat", json=payload).json()
+    assert expected in body["answer"]
+    assert body["navigation"]["label"] == button
+    stream = client.post("/v2/chat/stream", json=payload)
+    assert stream.status_code == 200
+    events = [json.loads(line.removeprefix("data: ")) for line in stream.text.splitlines()
+              if line.startswith("data: ")]
+    assert expected in "".join(event.get("text", "") for event in events)
+    resolved = client.post("/v2/navigation/resolve", json=payload).json()
+    assert resolved["action"]["label"] == button
+
+
 def test_unknown_route_never_invents_a_destination():
     assert navigation.resolve("where is the teleportation office") is None
     assert navigation.validate_destination("https://attacker.test/") is None

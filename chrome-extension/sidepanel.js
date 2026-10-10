@@ -13,6 +13,7 @@ import { REGISTRY_VERSION, resolveLocally, usableActions } from './actions.js'
 import { validateImages, validateLinks, validateSources } from './links.js'
 import { describeTransportFailure, statusCode } from './transport.js'
 import { validateAction } from './navigation.js'
+import { queryLanguage } from './language.js'
 
 /* global BASE_URL, MAX_MESSAGE_CHARS, chrome */
 
@@ -276,14 +277,14 @@ function applyLang() {
 }
 
 /** Sources as structured rows: page name, host, capture date, staleness. */
-function renderSources(container, sources) {
+function renderSources(container, sources, locale = lang) {
   if (!sources?.length) return
   const box = document.createElement('div')
   box.className = 'sources'
 
   const label = document.createElement('div')
   label.className = 'sources__label'
-  label.textContent = S().sources
+  label.textContent = STRINGS[locale].sources
   box.appendChild(label)
 
   for (const src of sources.slice(0, 4)) {
@@ -318,7 +319,7 @@ function renderSources(container, sources) {
     if (src.stale) {
       const el = document.createElement('span')
       el.className = 'source__stale'
-      el.textContent = ` ${S().stale}`
+      el.textContent = ` ${STRINGS[locale].stale}`
       row.appendChild(el)
     }
     box.appendChild(row)
@@ -381,14 +382,14 @@ function renderLinks(container, links) {
  * A rejected action shows nothing at all — there is nothing useful a student
  * could do with a disabled "open" button.
  */
-function renderNavigation(container, rawAction) {
+function renderNavigation(container, rawAction, locale = lang) {
   const reviewed = knownActions.find((item) =>
     item.id === rawAction?.id && item.url === rawAction?.url
   )
   const action = reviewed && validateAction({
     id: reviewed.id,
     url: reviewed.url,
-    label: lang === 'ar' ? reviewed.label_ar : reviewed.label_en,
+    label: locale === 'ar' ? reviewed.label_ar : reviewed.label_en,
     auth_required: reviewed.auth_required,
     requires_confirmation: true,
   })
@@ -413,7 +414,7 @@ function renderNavigation(container, rawAction) {
     host = ''
   }
   const note = document.createElement('small')
-  note.textContent = S().confirmNav.replace('{host}', host)
+  note.textContent = STRINGS[locale].confirmNav.replace('{host}', host)
   box.appendChild(note)
 
   container.appendChild(box)
@@ -606,9 +607,9 @@ function addBubble(role, content, turn) {
   div.appendChild(text)
   if (turn) {
     renderImages(div, turn.images)
-    renderSources(div, turn.sources)
+    renderSources(div, turn.sources, turn.locale || lang)
     renderLinks(div, turn.links)
-    renderNavigation(div, turn.navigation)
+    renderNavigation(div, turn.navigation, turn.locale || lang)
   }
   thread().appendChild(div)
   thread().scrollTop = thread().scrollHeight
@@ -647,19 +648,19 @@ function renderSuggestions() {
   }
 }
 
-function localDirections(action) {
-  const path = lang === 'ar' ? action.path_ar : action.path_en
+function localDirections(action, locale) {
+  const path = locale === 'ar' ? action.path_ar : action.path_en
   if (!Array.isArray(path) || !path.length || path.length > 4 ||
       path.some((part) => typeof part !== 'string' || !part.trim() || part.length > 80)) {
-    return lang === 'ar' ? 'افتح الصفحة من الزر أدناه.' : 'Open the page with the button below.'
+    return locale === 'ar' ? 'افتح الصفحة من الزر أدناه.' : 'Open the page with the button below.'
   }
-  return lang === 'ar'
+  return locale === 'ar'
     ? `في ريتاج: ${path.map((part) => `اضغط «${part}»`).join('، ثم ')}.`
     : `In Ritaj, ${path.map((part) => `click "${part}"`).join(', then ')}.`
 }
 
 // --- Streaming client (SSE over fetch) -------------------------------------------
-async function streamChat(message, history, callbacks, signal) {
+async function streamChat(message, history, locale, callbacks, signal) {
   const response = await fetch(`${BASE_URL}/v2/chat/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -669,7 +670,7 @@ async function streamChat(message, history, callbacks, signal) {
       history,
       session_id: sessionId,
       client: 'chrome-extension',
-      locale: lang,
+      locale,
       // Deliberately no page context: no URL, no title, no DOM. The store
       // listing says this extension does not read the page, and that is only
       // true if the request carries nothing from it.
@@ -769,10 +770,11 @@ async function send(preset) {
     showStatus(S().tooLong.replace('{max}', String(MAX_MESSAGE_CHARS)))
     return
   }
+  const replyLocale = queryLanguage(message)
   const local = resolveLocally(message, knownActions)
   if (local) {
     const navigation = {
-      id: local.id, label: lang === 'ar' ? local.label_ar : local.label_en,
+      id: local.id, label: replyLocale === 'ar' ? local.label_ar : local.label_en,
       url: local.url, auth_required: local.auth_required,
       requires_confirmation: true,
     }
@@ -782,8 +784,8 @@ async function send(preset) {
       if (thread().querySelector('.welcome')) thread().innerHTML = ''
       turns.push({ role: 'user', content: message })
       addBubble('user', message)
-      const content = localDirections(local)
-      const turn = { role: 'assistant', content, navigation }
+      const content = localDirections(local, replyLocale)
+      const turn = { role: 'assistant', content, navigation, locale: replyLocale }
       turns.push(turn)
       addBubble('assistant', content, turn)
       saveState()
@@ -819,7 +821,7 @@ async function send(preset) {
   let raw = '' // accumulated answer WITH citations (for exact streaming math)
   let bubble = null
   let textNode = null
-  const turn = { role: 'assistant', content: '' }
+  const turn = { role: 'assistant', content: '', locale: replyLocale }
 
   const show = (full) => {
     raw = full
@@ -839,7 +841,7 @@ async function send(preset) {
   controller = new AbortController()
   let aborted = false
   try {
-    await streamChat(message, history, {
+    await streamChat(message, history, replyLocale, {
       onToken: (delta) => show(raw + delta),
       onReplace: (answer) => show(answer),
       // Validated against the citation policy before they are stored, not at
@@ -865,7 +867,7 @@ async function send(preset) {
         )
         if (!reviewed) return
         turn.navigation = { id: reviewed.id, url: reviewed.url }
-        if (bubble) renderNavigation(bubble, turn.navigation)
+        if (bubble) renderNavigation(bubble, turn.navigation, replyLocale)
       },
       onError: (code, message) => {
         showStatus(messageForCode(code, message))
@@ -874,7 +876,7 @@ async function send(preset) {
     }, controller.signal)
     // Sources arrive before the first token, so they are attached after the
     // stream settles rather than re-rendering the bubble mid-answer.
-    if (bubble && turn.sources?.length) renderSources(bubble, turn.sources)
+    if (bubble && turn.sources?.length) renderSources(bubble, turn.sources, replyLocale)
   } catch (err) {
     if (err?.name === 'AbortError') {
       aborted = true
