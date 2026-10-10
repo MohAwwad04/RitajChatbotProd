@@ -165,9 +165,12 @@ def test_an_ordinary_question_gets_no_action(registry):
 
 def test_retrieved_source_can_point_at_one_action(registry):
     passages = [("Registration steps.", {"source": "registration-instructions-ar"})]
-    action = navigation.resolve("how do I sign up for classes?", passages)
+    action = navigation.resolve("how do I reach registration instructions?", passages)
     assert action["id"] == "course-registration"
     assert action["matched"] == "source"
+    # A related-sounding question with no distinctive reviewed topic term
+    # cannot turn this source into a destination guess.
+    assert navigation.resolve("how do I sign up for classes?", passages) is None
 
 
 def test_sources_pointing_at_two_actions_offer_neither(registry):

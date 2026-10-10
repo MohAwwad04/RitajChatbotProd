@@ -16,12 +16,17 @@ nightly job), so:
 import os
 import tempfile
 
+# A developer's .env configures the running app, not the model-free test suite.
+# In particular, NAVIGATION_ONLY and the local unverified corpus change test
+# expectations if python-dotenv reads .env during import.
+os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 os.environ.setdefault("STARTUP_INIT", "0")
 os.environ.setdefault("ENVIRONMENT", "development")
 os.environ.setdefault("LLM_DAILY_NEURON_BUDGET", "0")  # budget guard off unless a test sets it
 os.environ.setdefault("LLM_DAILY_CALL_CAP", "0")
 os.environ.setdefault("QDRANT_MODE", "embedded")
-os.environ.setdefault("QDRANT_PATH", ":memory:")
+_TEST_QDRANT = tempfile.TemporaryDirectory(prefix="ritaj-pytest-qdrant-")
+os.environ.setdefault("QDRANT_PATH", _TEST_QDRANT.name)
 
 # The suite must not write to — or delete from — the developer's real chat log.
 #
@@ -61,3 +66,4 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
 
     vectorstore.close()
     llm.reset_client()
+    _TEST_QDRANT.cleanup()

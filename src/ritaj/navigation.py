@@ -345,6 +345,47 @@ def _intent_match(question: str, action: Action) -> float:
     return best
 
 
+_ROUTE_STOPWORDS = {
+    "a", "an", "and", "at", "can", "do", "find", "for", "from", "get",
+    "how", "i", "in", "is", "me", "my", "of", "on", "open", "page",
+    "please", "request", "ritaj", "show", "the", "to", "view", "where",
+    "اين", "افتح", "اعرض", "انا", "اريد", "بدي", "طلب", "عن", "في",
+    "كيف", "ما", "من", "وين", "صفحه",
+}
+
+
+def _route_terms(text: str) -> set[str]:
+    """Distinctive words a student and a reviewed route may share."""
+    return {
+        word for token in _normalize(text).split()
+        if (word := arabic.strip_article(token)) not in _ROUTE_STOPWORDS
+        and len(word) > 2 and not word.isdigit()
+    }
+
+
+def _source_topic_match(question: str, action: Action,
+                        registry: dict[str, Action]) -> bool:
+    """Do not turn a merely similar route note into an unrelated Open button.
+
+    The cross-encoder scores general similarity; "academic calendar" once
+    scored Course Schedule highly, and "open Ritaj" scored Student Employment.
+    A source-derived action needs at least one topic term shared with the
+    question that belongs to no other enabled action. Ambiguous topics fall
+    back to the reviewed Site Map instead of guessing a destination.
+    """
+    if re.search(r"\b(write|compose|draft|translate|definition|meaning)\b|"
+                 r"(اكتب|كتابه|ترجم|معني|تعريف)", _normalize(question)):
+        return False
+    terms = _route_terms(" ".join([action.label_en, action.label_ar,
+                                   *action.intents_en, *action.intents_ar]))
+    others: set[str] = set()
+    for other in registry.values():
+        if other.enabled and other.id != action.id:
+            others.update(_route_terms(" ".join([other.label_en, other.label_ar,
+                                                 *other.intents_en, *other.intents_ar])))
+    return bool(_route_terms(question) & (terms - others))
+
+
 def resolve(
     question: str,
     passages: list[tuple[str, dict]] | None = None,
@@ -385,7 +426,8 @@ def resolve(
         ]
         if len(referenced) == 1:
             action = referenced[0]
-            return {**action.payload(locale), "confidence": 0.8, "matched": "source"}
+            if _source_topic_match(question, action, registry):
+                return {**action.payload(locale), "confidence": 0.8, "matched": "source"}
 
     # 3. A model tool-call returning an action id is designed for but not
     #    enabled: it needs the release evaluation set's 20 navigation cases to

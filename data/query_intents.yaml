@@ -120,6 +120,23 @@ intents:
       «الجدد» and no question particle; it was answered once and abstained on
       once, from identical input.
 
+  - id: recommendation-requests
+    canonical_ar: اين اجد طلب توصيه في ريتاج
+    canonical_en: where do i find Recommendation Requests on Ritaj
+    patterns_ar:
+      - "(اين|كيف)\\s*.{0,25}(طلب|رساله)\\s*.{0,20}توصي"
+    patterns_en:
+      - "\\b(where|how)\\b.{0,80}\\b(request|form|letter)\\b.{0,35}\\brecommendation\\b"
+      - "\\b(where|how)\\b.{0,80}\\brecommendation\\b.{0,30}\\b(request|form|letter)\\b"
+    excludes_ar:
+      - "(اكتب|كتابه|معني|تعريف)"
+    excludes_en:
+      - "\\b(write|compose|draft|meaning|definition)\\b"
+    notes: >-
+      A route question can name a recommendation request without using the
+      exact Ritaj menu label. The canonical query is the reviewed label already
+      present in the approved route note; it affects retrieval, never the URL.
+
   - id: university-location
     canonical_ar: اين تقع جامعه بيرزيت وموقع الحرم الجامعي وعنوان الجامعه
     canonical_en: where Birzeit University is located, campus location and address

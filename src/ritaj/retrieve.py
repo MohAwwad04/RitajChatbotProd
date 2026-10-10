@@ -19,8 +19,8 @@ from datetime import date, datetime, timezone
 
 from . import bm25, intent, readiness, runtime_config, timing, vectorstore
 from .config import settings
-from .embeddings import embed_queries, embed_query
-from .rerank import best_scores, rerank, rerank_scored
+from .embeddings import embed_queries
+from .rerank import best_scores, rerank
 
 # These are tunable from the /admin calibration tab (runtime_config):
 #   candidates      — width of the net each recall stage pulls before fusion
@@ -159,14 +159,15 @@ def _dedupe(scored: list[tuple[tuple[str, dict], float]]) -> list[tuple[tuple[st
     """
     seen: set[tuple[str, str]] = set()
     out = []
-    for (text, meta), score in scored:
+    for passage, score in scored:
+        text, meta = passage
         # First line of a structure-aware chunk is its "Title > Section" header.
         section = text.split("\n", 1)[0][:120]
         key = (meta.get("source", ""), section)
         if key in seen:
             continue
         seen.add(key)
-        out.append(((text, meta), score))
+        out.append((passage, score))
     return out
 
 
@@ -238,6 +239,34 @@ def _rerank_over(question: str, queries: list[str],
     return sorted(zip(chunks, scores), key=lambda pair: pair[1], reverse=True)
 
 
+def _relevance_floor() -> float:
+    floor = runtime_config.get("min_relevance")
+    return max(floor, 0.5) if settings.navigation_only else floor
+
+
+def _select(question: str, reranked: list[tuple[tuple[str, dict], float]],
+            k: int, on: date) -> list[tuple[tuple[str, dict], float]]:
+    """Apply the same language, freshness, dedupe and abstention policy everywhere."""
+    wanted_language = query_language(question)
+    asked_years = years_mentioned(question)
+    adjusted = [
+        (
+            passage,
+            score
+            - _effective_penalty(passage[1], asked_years, on)
+            - _language_penalty(passage[1], wanted_language),
+        )
+        for passage, score in reranked
+    ]
+    adjusted.sort(key=lambda pair: pair[1], reverse=True)
+    deduped = _dedupe(adjusted)
+
+    # Route notes need a stronger floor than factual passages so an unrelated
+    # question never becomes a confident, wrong menu path.
+    floor = _relevance_floor()
+    return [(passage, score) for passage, score in deduped if score >= floor][:k]
+
+
 def retrieve_scored(
     question: str, k: int | None = None, *, on: date | None = None,
     profile: "timing.Profile | None" = None,
@@ -269,32 +298,7 @@ def retrieve_scored(
     with prof.span("rerank"):
         reranked = _rerank_over(question, queries, chunks)
 
-    wanted_language = query_language(question)
-    asked_years = years_mentioned(question)
-    adjusted = [
-        (
-            passage,
-            score
-            - _effective_penalty(passage[1], asked_years, on)
-            - _language_penalty(passage[1], wanted_language),
-        )
-        for passage, score in reranked
-    ]
-    adjusted.sort(key=lambda pair: pair[1], reverse=True)
-
-    deduped = _dedupe(adjusted)
-
-    # Abstention: a chunk below the floor is not evidence. Returning it anyway
-    # is how a confident answer gets built on a passage that merely shares
-    # vocabulary with the question.
-    floor = runtime_config.get("min_relevance")
-    if settings.navigation_only:
-        # The general corpus floor was calibrated for factual passages. Short
-        # menu notes can rank first with a score of zero for an unrelated page
-        # ("teleportation office" -> Complaints). In the route-only product,
-        # such a guess must fall back to the reviewed Site Map path.
-        floor = max(floor, 0.5)
-    kept = [(passage, score) for passage, score in deduped if score >= floor][:k]
+    kept = _select(question, reranked, k, on)
 
     readiness.mark("first_retrieval")
     return kept
@@ -317,15 +321,22 @@ TRACE_SHOW = 8
 
 
 def trace(question: str, k: int | None = None) -> dict:
-    """Run the same funnel as retrieve(), but capture every stage for the UI.
+    """Inspect the same retrieval stages and final evidence as retrieve_scored().
 
-    Returns each stage's ranked chunks with the score that stage ranks by, so
-    you can watch a chunk climb or fall from dense -> BM25 -> fusion -> rerank.
+    The dashboard used to search only the raw question, use 20 candidates in
+    route-only mode, and draw the top raw cross-encoder score as evidence even
+    when the live relevance floor rejected it. That made the graph disagree
+    with the answer. Diagnostic rankings now use the same batched recall,
+    reviewed query expansion, visibility gate and final selection policy.
     """
-    k = k or runtime_config.get("top_k")
+    k = k or (1 if settings.navigation_only else runtime_config.get("top_k"))
     candidates = runtime_config.get("candidates")
-    rrf_k = runtime_config.get("rrf_k")
+    if settings.navigation_only:
+        candidates = min(candidates, 5)
+    queries = intent.queries_for(question, query_language(question))
+    rankings = recall_rankings(question, candidates, queries)
     corpus = bm25.corpus()
+    rrf_k = runtime_config.get("rrf_k")
 
     def view(cid: str, **extra) -> dict:
         text, meta = corpus.get(cid, ("", {}))
@@ -337,66 +348,70 @@ def trace(question: str, k: int | None = None) -> dict:
             **extra,
         }
 
-    # Stage 1 — dense (semantic) recall.
-    dense_hits = vectorstore.query(embed_query(question), candidates)
-    dense_ids = [cid for cid, _ in dense_hits]
-    dense_dist = [dist for _, dist in dense_hits]
-    dense_rank = {cid: r for r, cid in enumerate(dense_ids, 1)}
+    stages = []
+    dense_rank: dict[str, int] = {}
+    sparse_rank: dict[str, int] = {}
+    for i, query in enumerate(queries):
+        dense_ids, sparse_ids = rankings[2 * i:2 * i + 2]
+        for rank, cid in enumerate(dense_ids, 1):
+            dense_rank[cid] = min(rank, dense_rank.get(cid, rank))
+        for rank, cid in enumerate(sparse_ids, 1):
+            sparse_rank[cid] = min(rank, sparse_rank.get(cid, rank))
+        label = "student question" if i == 0 else "reviewed intent query"
+        stages.extend([
+            {
+                "name": f"Dense recall · {label}", "metric": "rank",
+                "note": f"Search: {query}. Qdrant cosine ranking; lower rank is closer.",
+                "items": [view(cid, score=rank) for rank, cid in
+                          enumerate(dense_ids[:TRACE_SHOW], 1)],
+            },
+            {
+                "name": f"BM25 search · {label}", "metric": "rank",
+                "note": f"Search: {query}. Exact-term ranking; lower rank is better.",
+                "items": [view(cid, score=rank) for rank, cid in
+                          enumerate(sparse_ids[:TRACE_SHOW], 1)],
+            },
+        ])
 
-    # Stage 2 — sparse (BM25 keyword) recall.
-    sparse = bm25.search_scored(question, candidates)
-    sparse_ids = [cid for cid, _ in sparse]
-    sparse_rank = {cid: r for r, cid in enumerate(sparse_ids, 1)}
-
-    # Stage 3 — Reciprocal Rank Fusion of the two rankings.
-    fused_ids = _rrf([dense_ids, sparse_ids], candidates)
+    fused_ids = _rrf(rankings, candidates)
     rrf_score: dict[str, float] = {}
-    for ranking in (dense_ids, sparse_ids):
-        for r, cid in enumerate(ranking, 1):
-            rrf_score[cid] = rrf_score.get(cid, 0.0) + 1.0 / (rrf_k + r)
+    for ranking in rankings:
+        for rank, cid in enumerate(ranking, 1):
+            rrf_score[cid] = rrf_score.get(cid, 0.0) + 1.0 / (rrf_k + rank)
+    stages.append({
+        "name": "RRF fusion", "metric": "rrf",
+        "note": "Combine every dense and BM25 ranking by position.",
+        "items": [view(cid, score=round(rrf_score[cid], 4),
+                       dense_rank=dense_rank.get(cid),
+                       sparse_rank=sparse_rank.get(cid))
+                  for cid in fused_ids[:TRACE_SHOW]],
+    })
 
-    # Stage 4 — cross-encoder rerank of the fused candidates -> final top-k.
-    pairs = [(corpus[cid], cid) for cid in fused_ids if cid in corpus]
+    pairs = [(corpus[cid], cid) for cid in fused_ids
+             if cid in corpus and _visible(corpus[cid][1])]
     id_of = {id(passage): cid for passage, cid in pairs}
-    reranked = rerank_scored(question, [p for p, _ in pairs], k)
-    final = [(id_of[id(passage)], score) for passage, score in reranked]
-
-    stages = [
+    reranked = _rerank_over(question, queries, [passage for passage, _ in pairs])
+    selected = _select(question, reranked, k, _today())
+    stages.extend([
         {
-            "name": "1 · Dense recall — e5 cosine",
-            "metric": "cos dist",
-            "note": f"semantic search over all chunks; lower = closer. Top {candidates} kept.",
-            "items": [
-                view(cid, score=round(dense_dist[i], 3))
-                for i, cid in enumerate(dense_ids[:TRACE_SHOW])
-            ],
+            "name": "Cross-encoder rerank", "metric": "raw relevance",
+            "note": "Best score across the student question and reviewed intent query, before policy.",
+            "items": [view(id_of[id(passage)], score=round(score, 3))
+                      for passage, score in reranked[:TRACE_SHOW]],
         },
         {
-            "name": "2 · Sparse recall — BM25",
-            "metric": "bm25",
-            "note": "exact-keyword match (codes, fees) that embeddings blur; higher = better.",
-            "items": [view(cid, score=round(sc, 2)) for cid, sc in sparse[:TRACE_SHOW]],
-        },
-        {
-            "name": "3 · RRF fusion",
-            "metric": "rrf",
-            "note": "merge the two rankings by rank position; a chunk in both wins.",
-            "items": [
-                view(
-                    cid,
-                    score=round(rrf_score[cid], 4),
-                    dense_rank=dense_rank.get(cid),
-                    sparse_rank=sparse_rank.get(cid),
-                )
-                for cid in fused_ids[:TRACE_SHOW]
-            ],
-        },
-        {
-            "name": f"4 · Rerank → top {k}",
-            "metric": "relevance",
+            "name": f"Final evidence · top {k}", "metric": "adjusted relevance",
             "final": True,
-            "note": "cross-encoder scores (question, chunk) jointly; this is the final context.",
-            "items": [view(cid, score=round(score, 3)) for cid, score in final],
+            "note": (f"Visible, deduplicated and score ≥ {_relevance_floor():g}; "
+                     "language and date penalties applied. Empty means abstain."),
+            "items": [view(id_of[id(passage)], score=round(score, 3))
+                      for passage, score in selected],
         },
-    ]
-    return {"k": k, "stages": stages, "final_ids": [cid for cid, _ in final]}
+    ])
+    return {
+        "k": k,
+        "queries": queries,
+        "stages": stages,
+        "final_ids": [id_of[id(passage)] for passage, _ in selected],
+        "abstained": not selected,
+    }

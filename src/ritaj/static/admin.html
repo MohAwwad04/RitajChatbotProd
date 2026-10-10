@@ -69,6 +69,8 @@
     .bar { padding: 12px 20px; border-bottom: 1px solid var(--border); display: flex; gap: 10px; align-items: center; }
     .bar input[type=text] { flex: 1; }
     #status { color: var(--muted); font-size: 12px; }
+    #space-note { padding: 4px 20px; color: var(--muted); font-size: 11px;
+      border-bottom: 1px solid var(--border); }
     /* process stepper */
     .process {
       display: flex; gap: 6px; padding: 8px 20px; border-bottom: 1px solid var(--border);
@@ -89,8 +91,13 @@
     .parrow { color: var(--muted); flex: none; font-size: 11px; }
     .pgroup { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; flex: none; padding: 0 4px; }
 
-    #main { flex: 1; position: relative; min-height: 0; }
-    #plot { position: absolute; inset: 0; }
+    #main {
+      flex: 1; position: relative; min-height: 0; padding: 12px;
+      display: grid; gap: 12px;
+      grid-template-columns: minmax(260px, 360px) minmax(0, 1fr) minmax(260px, 320px);
+      grid-template-areas: "funnel plot answer";
+    }
+    #plot { grid-area: plot; min-width: 0; min-height: 0; }
     #coord-tip {
       position: absolute; z-index: 60; display: none; pointer-events: none;
       left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
@@ -99,12 +106,22 @@
       padding: 5px 10px; border-radius: 6px;
     }
     .card {
-      position: absolute; top: 14px; right: 14px; width: 360px; max-width: calc(100% - 28px);
-      max-height: calc(100% - 28px); overflow-y: auto; background: rgba(22,27,34,.92);
+      min-width: 0; max-height: 100%; overflow-y: auto; background: rgba(22,27,34,.92);
       border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
       backdrop-filter: blur(4px); box-shadow: 0 8px 24px rgba(0,0,0,.45);
     }
-    .card-left { left: 14px; right: auto; width: 400px; }
+    .card-left { grid-area: funnel; }
+    #answer { grid-area: answer; align-self: start; }
+    @media (max-width: 1050px) {
+      #view-viz { overflow-y: auto; }
+      #main {
+        flex: none; min-height: 850px;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "plot" "answer" "funnel";
+        grid-template-rows: minmax(460px, 60vh) auto auto;
+      }
+      .card { max-height: none; }
+    }
     .card-title { font-weight: 600; font-size: 12px; color: var(--accent); margin-bottom: 8px; text-transform: uppercase; letter-spacing: .05em; }
     .answer-body { white-space: pre-wrap; font-size: 13.5px; line-height: 1.55; }
     .sources { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
@@ -232,10 +249,12 @@
   <!-- ============ TAB 1: 3D + PROCESS ============ -->
   <div id="view-viz">
     <div class="bar">
-      <input id="q" type="text" placeholder="Ask something (e.g. ما هي رسوم التسجيل؟ / when does the semester start?) — watch every step run" />
+      <input id="q" type="text" placeholder="Ask about a Ritaj page (e.g. وين جدولي / Where do I find my schedule?)" />
       <button id="go">Run</button>
+      <button id="refresh-nodes" class="ghost" type="button">Refresh nodes</button>
       <span id="status"></span>
     </div>
+    <div id="space-note">PCA shows an approximate 3D view. Blue links use real Qdrant cosine neighbors; orange links mark final RAG evidence. Close points in 3D need not be nearest in the full embedding space.</div>
 
     <!-- Every pipeline step, lit up live as a query runs. -->
     <div class="process" id="process"></div>
@@ -327,7 +346,8 @@
   </div>
 
   <script>
-    const esc = s => (s || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const esc = s => String(s ?? "").replace(/[&<>"']/g,
+      c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
     // ============ Operator auth ============
     // Every /admin/* API call carries the session token issued by /admin/login.
@@ -401,12 +421,12 @@
         if (username) { who.textContent = "👤 " + username; who.style.display = ""; }
         document.getElementById("logout").style.display = username ? "" : "none";
         hideLogin();
-        buildProcess(); resetSteps(); loadPoints();
+        buildProcess(); resetSteps(); loadPoints().catch(e => { STATUS.textContent = "nodes error: " + e; });
         return true;
       }
       if (r.status === 401) { showLogin(); return false; }
       // 404 = accounts not configured (legacy/open mode): just load the console.
-      buildProcess(); resetSteps(); loadPoints();
+      buildProcess(); resetSteps(); loadPoints().catch(e => { STATUS.textContent = "nodes error: " + e; });
       return true;
     }
 
@@ -443,51 +463,58 @@
     // ============ 3D plot ============
     const PLOT = document.getElementById("plot");
     const STATUS = document.getElementById("status");
-    let POINTS = [], idToPoint = {};
+    let POINTS = [], idToPoint = new Map(), BASIS_ID = "", QUERY_HISTORY = [];
+    let plotEventsRegistered = false;
     const layout = {
       paper_bgcolor: "#0d1117", plot_bgcolor: "#0d1117", font: { color: "#e6edf3" },
       margin: { l: 0, r: 0, t: 0, b: 0 }, showlegend: true,
       legend: { bgcolor: "rgba(22,27,34,0.6)", font: { size: 11 } },
-      scene: { xaxis: axis("PC 1"), yaxis: axis("PC 2"), zaxis: axis("PC 3") },
+      scene: { xaxis: axis("PC 1"), yaxis: axis("PC 2"), zaxis: axis("PC 3"),
+        aspectmode: "data" },
     };
     function axis(title) {
       return { title: { text: title, font: { size: 11, color: "#8b949e" } },
         backgroundcolor: "#0d1117", gridcolor: "#30363d", zerolinecolor: "#30363d",
         showbackground: true, color: "#8b949e" };
     }
-    function wrap(s, n) { const o = []; for (let i = 0; i < s.length; i += n) o.push(s.slice(i, i + n)); return o.join("<br>"); }
+    function wrap(s, n) { const text = String(s ?? ""); const o = [];
+      for (let i = 0; i < text.length; i += n) o.push(esc(text.slice(i, i + n)));
+      return o.join("<br>"); }
     const PALETTE = ["#58a6ff","#3fb950","#f78166","#bc8cff","#e3b341","#39c5cf","#ff7b72","#d2a8ff"];
-    const sourceColor = {};
+    const sourceColor = new Map();
     function colorFor(src) {
-      if (!(src in sourceColor)) sourceColor[src] = PALETTE[Object.keys(sourceColor).length % PALETTE.length];
-      return sourceColor[src];
+      if (!sourceColor.has(src)) sourceColor.set(src, PALETTE[sourceColor.size % PALETTE.length]);
+      return sourceColor.get(src);
     }
     function chunkTrace() {
-      return { type: "scatter3d", mode: "markers+text", name: "chunks",
+      return { type: "scatter3d", mode: "markers", name: "indexed chunks",
         x: POINTS.map(p => p.x), y: POINTS.map(p => p.y), z: POINTS.map(p => p.z),
-        text: POINTS.map(p => p.title || p.id), textposition: "top center",
-        textfont: { size: 9, color: "#8b949e" },
-        hovertext: POINTS.map(p => `<b>${p.title}</b><br><i>${p.source}</i><br>${wrap(p.text, 60)}`),
+        hovertext: POINTS.map(p => `<b>${esc(p.title || p.id)}</b><br><i>${esc(p.source)}</i><br>${wrap(p.text, 60)}`),
         hoverinfo: "text",
         marker: { size: 6, color: POINTS.map(p => colorFor(p.source)), line: { width: 0.5, color: "#0d1117" } } };
     }
     async function loadPoints() {
-      const r = await fetch("/admin/points");
+      const r = await fetch("/admin/points?refresh=true");
+      if (!r.ok) throw new Error("HTTP " + r.status);
       const data = await r.json();
-      POINTS = data.points; idToPoint = {};
-      POINTS.forEach(p => { idToPoint[p.id] = p; });
+      POINTS = data.points || []; BASIS_ID = data.basis_id || "";
+      QUERY_HISTORY = []; idToPoint = new Map();
+      POINTS.forEach(p => { idToPoint.set(p.id, p); });
       const ev = (data.explained_variance || []).reduce((a, b) => a + b, 0);
       document.getElementById("variance").textContent =
         `${POINTS.length} chunks · 3 axes keep ${(ev * 100).toFixed(0)}% of variance`;
-      Plotly.newPlot(PLOT, [chunkTrace()], layout, { responsive: true });
+      await Plotly.react(PLOT, [chunkTrace()], { ...layout, uirevision: BASIS_ID }, { responsive: true });
       const tip = document.getElementById("coord-tip");
-      PLOT.on("plotly_click", ev => {
-        const p = ev.points && ev.points[0];
-        if (!p || p.x === undefined) return;
-        tip.textContent = `[${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}]`;
-        tip.style.display = "block";
-      });
-      PLOT.on("plotly_relayout", () => { tip.style.display = "none"; });
+      if (!plotEventsRegistered) {
+        PLOT.on("plotly_click", ev => {
+          const p = ev.points && ev.points[0];
+          if (!p || p.x === undefined) return;
+          tip.textContent = `[${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}]`;
+          tip.style.display = "block";
+        });
+        PLOT.on("plotly_relayout", () => { tip.style.display = "none"; });
+        plotEventsRegistered = true;
+      }
     }
     async function fetchJSON(url, message) {
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -495,26 +522,51 @@
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }
-    function renderPlot(q, highlight) {
+    function renderPlot(q, finalIds) {
       document.getElementById("coord-tip").style.display = "none";
-      const rankOf = new Map(highlight.map((h, i) => [h.id, i + 1]));
+      const final = new Set(finalIds);
+      const neighbors = (q.neighbors || []).filter(h => idToPoint.has(h.id));
+      const nearby = new Set(neighbors.map(h => h.id));
       const chunks = chunkTrace();
-      chunks.marker.size = POINTS.map(p => rankOf.has(p.id) ? 11 : 6);
-      chunks.marker.line = { width: POINTS.map(p => rankOf.has(p.id) ? 2.5 : 0.5),
-        color: POINTS.map(p => rankOf.has(p.id) ? "#f78166" : "#0d1117") };
-      const queryTrace = { type: "scatter3d", mode: "markers+text", name: "your query",
-        x: [q.x], y: [q.y], z: [q.z], text: ["▲ query"], textposition: "bottom center",
-        textfont: { color: "#f78166", size: 11 },
+      chunks.marker.size = POINTS.map(p => final.has(p.id) ? 11 : nearby.has(p.id) ? 9 : 6);
+      chunks.marker.line = {
+        width: POINTS.map(p => final.has(p.id) ? 2.5 : nearby.has(p.id) ? 2 : 0.5),
+        color: POINTS.map(p => final.has(p.id) ? "#f78166" : nearby.has(p.id) ? "#58a6ff" : "#0d1117"),
+      };
+      const traces = [chunks];
+      neighbors.forEach((hit, i) => {
+        const p = idToPoint.get(hit.id);
+        const label = `Qdrant #${i + 1} · ${esc(p.title || p.id)} · cosine distance ${Number(hit.distance).toFixed(3)}`;
+        traces.push({ type: "scatter3d", mode: "lines", name: "Qdrant cosine neighbors",
+          showlegend: i === 0, x: [q.x, p.x], y: [q.y, p.y], z: [q.z, p.z],
+          line: { color: "#58a6ff", width: 2, dash: "dot" },
+          hovertext: [label, label], hoverinfo: "text" });
+      });
+      finalIds.forEach((id, i) => {
+        const p = idToPoint.get(id); if (!p) return;
+        const label = `Final RAG #${i + 1} · ${esc(p.title || p.id)}`;
+        traces.push({ type: "scatter3d", mode: "lines", name: "Final RAG evidence",
+          showlegend: i === 0, x: [q.x, p.x], y: [q.y, p.y], z: [q.z, p.z],
+          line: { color: "#f78166", width: 4 },
+          hovertext: [label, label], hoverinfo: "text" });
+      });
+      QUERY_HISTORY.push(q);
+      QUERY_HISTORY = QUERY_HISTORY.slice(-8);
+      if (QUERY_HISTORY.length > 1) {
+        const past = QUERY_HISTORY.slice(0, -1);
+        traces.push({ type: "scatter3d", mode: "markers+text", name: "earlier queries",
+          x: past.map(item => item.x), y: past.map(item => item.y), z: past.map(item => item.z),
+          text: past.map((_, i) => `Q${i + 1}`), textposition: "bottom center",
+          hovertext: past.map(item => wrap(item.text, 60)), hoverinfo: "text",
+          marker: { size: 6, symbol: "diamond", color: "#e3b341" } });
+      }
+      traces.push({ type: "scatter3d", mode: "markers+text", name: "current query",
+        x: [q.x], y: [q.y], z: [q.z], text: [`Q${QUERY_HISTORY.length}`],
+        textposition: "bottom center", textfont: { color: "#f78166", size: 11 },
         hovertext: [`<b>query</b><br>${wrap(q.text, 60)}`], hoverinfo: "text",
-        marker: { size: 9, symbol: "diamond", color: "#f78166", line: { width: 1, color: "#fff" } } };
-      const lines = highlight.map((h, i) => {
-        const p = idToPoint[h.id]; if (!p) return null;
-        return { type: "scatter3d", mode: "lines", showlegend: false,
-          x: [q.x, p.x], y: [q.y, p.y], z: [q.z, p.z],
-          line: { color: "#f78166", width: i === 0 ? 4 : 2, dash: i === 0 ? "solid" : "dot" },
-          hovertext: [`#${i + 1} final · ${p.title}`], hoverinfo: "text" };
-      }).filter(Boolean);
-      Plotly.react(PLOT, [chunks, ...lines, queryTrace], layout, { responsive: true });
+        marker: { size: 10, symbol: "diamond", color: "#f78166",
+          line: { width: 1, color: "#fff" } } });
+      Plotly.react(PLOT, traces, { ...layout, uirevision: BASIS_ID }, { responsive: true });
     }
 
     // ============ Funnel + answer ============
@@ -523,15 +575,17 @@
       funnel.style.display = "block";
       funnelBody.innerHTML = t.stages.map(stage => {
         const rows = stage.items.map((it, i) => {
-          const ranks = it.dense_rank ? `<span class="rk">d#${it.dense_rank}·s#${it.sparse_rank}</span>` : "";
-          const tip = (it.text || "").replace(/"/g, "&quot;");
+          const ranks = [it.dense_rank && `d#${it.dense_rank}`,
+            it.sparse_rank && `s#${it.sparse_rank}`].filter(Boolean).join(" · ");
+          const rankLabel = ranks ? `<span class="rk">${esc(ranks)}</span>` : "";
+          const tip = esc(it.text);
           return `<div class="row${stage.final ? " final" : ""}"><span class="pos">${i + 1}</span>
-            <span class="lbl" title="${tip}">${it.title || it.id}${ranks}</span>
-            <span class="sc">${it.score}</span></div>`;
+            <span class="lbl" title="${tip}">${esc(it.title || it.id)}${rankLabel}</span>
+            <span class="sc">${esc(it.score)}</span></div>`;
         }).join("");
         return `<div class="stage${stage.final ? " final-stage" : ""}">
-          <div class="stage-head">${stage.name}<span class="metric">${stage.metric}</span></div>
-          <div class="stage-note">${stage.note}</div>${rows}</div>`;
+          <div class="stage-head">${esc(stage.name)}<span class="metric">${esc(stage.metric)}</span></div>
+          <div class="stage-note">${esc(stage.note)}</div>${rows}</div>`;
       }).join("");
     }
     const answerCard = document.getElementById("answer"), answerBody = document.getElementById("answer-body");
@@ -544,14 +598,16 @@
       if (!g || g.verdict === "empty") { answerGrounding.innerHTML = ""; return; }
       const label = { grounded: "grounded ✓", ok: "no claims to check",
         partial: "partly grounded ⚠", ungrounded: "ungrounded ✕" }[g.verdict] || g.verdict;
-      let html = `<span class="gbadge ${g.verdict}">${label}</span>`;
-      if (g.n_claims) html += `<span class="meta">${g.n_grounded}/${g.n_claims} claims supported (sim ≥ ${g.threshold})</span>`;
+      const verdictClass = ["grounded", "ok", "partial", "ungrounded"].includes(g.verdict)
+        ? g.verdict : "ok";
+      let html = `<span class="gbadge ${verdictClass}">${esc(label)}</span>`;
+      if (g.n_claims) html += `<span class="meta">${esc(g.n_grounded)}/${esc(g.n_claims)} claims supported (sim ≥ ${esc(g.threshold)})</span>`;
       const flagged = (g.sentences || []).filter(s => s.is_claim && !s.grounded);
       if (flagged.length) {
         html += `<div class="gflag">` + flagged.map(s => {
           const why = s.unsupported_numbers.length ? `number ${s.unsupported_numbers.join(", ")} not in source`
             : (s.invalid_cites.length ? `invalid citation [${s.invalid_cites.join(", ")}]` : `weak support (${s.support})`);
-          return `<span class="s">⚠ "${esc(s.text.slice(0, 70))}" — <span class="why">${why}</span></span>`;
+          return `<span class="s">⚠ "${esc(s.text.slice(0, 70))}" — <span class="why">${esc(why)}</span></span>`;
         }).join("") + `</div>`;
       }
       answerGrounding.innerHTML = html;
@@ -615,28 +671,48 @@
     }
     const input = document.getElementById("q"), btn = document.getElementById("go");
     async function run() {
-      const text = input.value.trim(); if (!text) return;
+      const text = input.value.trim(); if (!text || btn.disabled) return;
       btn.disabled = true; STATUS.textContent = "running…";
-      resetSteps(); funnel.style.display = "block"; funnelBody.textContent = "Running funnel…"; setAnswerLoading();
-      fetchAnswer(text).catch(e => { answerBody.textContent = "Couldn't generate an answer: " + e; });
-      ["dense", "sparse", "rrf", "rerank"].forEach(id => step(id, "active"));
-      const [proj, tr] = await Promise.allSettled([fetchJSON("/admin/query", text), fetchJSON("/admin/trace", text)]);
-      let highlight = [];
-      if (tr.status === "fulfilled") {
-        ["dense", "sparse", "rrf", "rerank"].forEach(id => step(id, "done"));
-        renderFunnel(tr.value); highlight = tr.value.final_ids.map(id => ({ id }));
-      } else { funnelBody.textContent = "funnel error: " + tr.reason; }
-      if (proj.status === "fulfilled") {
-        renderPlot(proj.value, highlight);
-        if (tr.status === "fulfilled") {
-          const top = tr.value.stages[tr.value.stages.length - 1].items[0];
-          STATUS.textContent = top ? `top: ${top.title} (relevance ${top.score})` : "";
+      try {
+        if (!BASIS_ID || !POINTS.length) {
+          STATUS.textContent = "No indexed nodes. Refresh nodes after publishing the corpus.";
+          return;
         }
-      } else { STATUS.textContent = "plot error: " + proj.reason; }
-      btn.disabled = false;
+        resetSteps(); funnel.style.display = "block"; funnelBody.textContent = "Running funnel…"; setAnswerLoading();
+        fetchAnswer(text).catch(e => { answerBody.textContent = "Couldn't generate an answer: " + e; });
+        ["dense", "sparse", "rrf", "rerank"].forEach(id => step(id, "active"));
+        const [proj, tr] = await Promise.allSettled([
+          fetchJSON("/admin/query?basis_id=" + encodeURIComponent(BASIS_ID), text),
+          fetchJSON("/admin/trace", text),
+        ]);
+        const finalIds = tr.status === "fulfilled" ? tr.value.final_ids : [];
+        if (tr.status === "fulfilled") {
+          ["dense", "sparse", "rrf", "rerank"].forEach(id => step(id, "done"));
+          renderFunnel(tr.value);
+        } else { funnelBody.textContent = "funnel error: " + tr.reason; }
+        if (proj.status !== "fulfilled") {
+          STATUS.textContent = "plot error: " + proj.reason;
+        } else if (proj.value.basis_id !== BASIS_ID) {
+          STATUS.textContent = "Corpus changed. Refresh nodes, then run query again.";
+        } else {
+          renderPlot(proj.value, finalIds);
+          if (tr.status === "fulfilled") {
+            const top = tr.value.stages[tr.value.stages.length - 1].items[0];
+            STATUS.textContent = top ? `RAG evidence: ${top.title} (${top.score})`
+              : "RAG abstained; a reviewed route may still answer.";
+          } else { STATUS.textContent = "Query plotted; retrieval trace failed."; }
+        }
+      } catch (error) { STATUS.textContent = "dashboard error: " + error; }
+      finally { btn.disabled = false; }
     }
     btn.addEventListener("click", run);
     input.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+    document.getElementById("refresh-nodes").addEventListener("click", async e => {
+      const button = e.currentTarget; button.disabled = true;
+      try { await loadPoints(); STATUS.textContent = `${POINTS.length} nodes refreshed`; }
+      catch (error) { STATUS.textContent = "nodes error: " + error; }
+      finally { button.disabled = false; }
+    });
 
     // ============ Top-level tabs ============
     let calibLoaded = false;
@@ -677,9 +753,9 @@
           // What aggregate mode DOES have. Enough to answer "is the corpus
           // answering, and how fast?" without the student's words.
           const facts = [
-            e.question_chars !== undefined ? `question ${e.question_chars} chars` : null,
-            e.answer_chars !== undefined ? `answer ${e.answer_chars} chars` : null,
-            e.latency_ms ? `${Math.round(e.latency_ms)} ms` : null,
+            e.question_chars !== undefined ? `question ${esc(e.question_chars)} chars` : null,
+            e.answer_chars !== undefined ? `answer ${esc(e.answer_chars)} chars` : null,
+            e.latency_ms ? `${esc(Math.round(e.latency_ms))} ms` : null,
             (e.sources && e.sources.length) ? `sources: ${e.sources.map(esc).join(", ")}` : null,
             e.error_code ? `error ${esc(e.error_code)}` : null,
             e.request_id ? `req ${esc(e.request_id)}` : null,
@@ -694,9 +770,11 @@
 
         out.innerHTML = entries.map(e => {
           const when = (e.ts || "").replace("T", " ").replace("+00:00", " UTC");
+          const verdictClass = ["grounded", "ok", "partial", "ungrounded"].includes(e.verdict)
+            ? e.verdict : "ok";
           const tag = e.blocked
             ? `<span class="gbadge ungrounded">blocked: ${esc(e.blocked)}</span>`
-            : `<span class="gbadge ${e.verdict || "ok"}">${esc(e.verdict || "—")}</span>`;
+            : `<span class="gbadge ${verdictClass}">${esc(e.verdict || "—")}</span>`;
           const flags = (e.repaired ? '<span class="gbadge partial">repaired</span>' : "")
             + (e.injection ? '<span class="gbadge ungrounded">injection</span>' : "");
           const who = [e.user || "anonymous", e.client, e.session ? "chat " + String(e.session).slice(0, 8) : null]
@@ -707,7 +785,7 @@
             <div class="logentry__tags">${tag} ${flags}</div>
           </div>`;
         }).join("");
-      } catch (e) { out.innerHTML = '<div class="loading">Error: ' + e + '</div>'; }
+      } catch (e) { out.textContent = "Error: " + e; }
     }
     document.getElementById("log-refresh").onclick = loadLog;
     document.getElementById("log-clear").onclick = async () => {

@@ -10,6 +10,7 @@ The basis is cached: a query must be projected with the exact same axes the
 chunks were drawn with, or the picture would be meaningless.
 """
 
+import hashlib
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -26,22 +27,43 @@ _DATA_DIR = Path("data/raw")
 @lru_cache(maxsize=1)
 def _fit():
     """Pull every stored vector and fit a 3-component PCA basis."""
-    rows = vectorstore.get_all()
-    if len(rows) < 3:
-        # Need ≥3 vectors for a 3-D PCA; return an empty/short basis safely.
-        dim = len(rows[0]["embedding"]) if rows else 1
-        return np.zeros(dim), np.zeros((3, dim)), [], [0.0, 0.0, 0.0]
+    rows = sorted(vectorstore.get_all(), key=lambda row: row["id"])
+    if not rows:
+        return np.zeros(0), np.zeros((3, 0)), [], [0.0] * 3, "empty"
 
     X = np.asarray([r["embedding"] for r in rows], dtype=float)  # (n, 1024)
+    if X.ndim != 2 or not np.isfinite(X).all():
+        raise ValueError("stored embeddings must be finite vectors of equal length")
+
+    # Embedded Qdrant's cosine search can re-normalize stored float32 vectors
+    # by ~1e-8. Stable plotting uses four decimal places; the corpus fingerprint
+    # below uses three so a search does not look like a new corpus.
+    fingerprint_vectors = np.round(X, decimals=3)
+    X = np.round(X, decimals=4)
+
+    # A plot and its query projection must use the same corpus and PCA axes.
+    # Sorting rows and fixing each axis sign make this identity stable across
+    # workers even when Qdrant returns points in a different scroll order.
+    digest = hashlib.sha256()
+    for row in rows:
+        digest.update(row["id"].encode("utf-8"))
+        digest.update(b"\0")
+    digest.update(fingerprint_vectors.tobytes())
+    basis_id = digest.hexdigest()[:16]
 
     mean = X.mean(axis=0)
     # Right singular vectors of the centered matrix == principal axes.
     _, sing, Vt = np.linalg.svd(X - mean, full_matrices=False)
-    components = Vt[:3]  # (3, 1024)
+    components = np.zeros((3, X.shape[1]))
+    components[:min(3, len(Vt))] = Vt[:3]
+    for axis in components:
+        if axis.any() and axis[np.argmax(np.abs(axis))] < 0:
+            axis *= -1
     coords = (X - mean) @ components.T  # (n, 3)
 
     total = var_sum if (var_sum := (sing**2).sum()) else 1.0
-    explained = ((sing[:3] ** 2) / total).tolist()
+    explained = [float(s * s / total) for s in sing[:3]]
+    explained.extend([0.0] * (3 - len(explained)))
 
     points = [
         {
@@ -55,24 +77,33 @@ def _fit():
         }
         for i, r in enumerate(rows)
     ]
-    return mean, components, points, explained
+    return mean, components, points, explained, basis_id
 
 
-def points() -> dict:
+def points(*, refresh: bool = False) -> dict:
     """The stored chunks as 3D points, plus how much variance the axes keep."""
-    _, _, pts, explained = _fit()
-    return {"points": pts, "explained_variance": explained}
+    if refresh:
+        _fit.cache_clear()
+    _, _, pts, explained, basis_id = _fit()
+    return {"points": pts, "explained_variance": explained, "basis_id": basis_id}
 
 
-def project_query(text: str, k: int = 3) -> dict:
+def project_query(text: str, k: int = 3, *, expected_basis: str = "") -> dict:
     """Embed a query the same way retrieval does, then place it in the plot.
 
     `neighbors` are the chunks the store returns for this query in the real
     1024-D space (cosine), so you can compare what's *actually* nearest against
     what merely looks nearest after the lossy projection to 3D.
     """
-    mean, components, _, _ = _fit()
+    mean, components, points, _, basis_id = _fit()
+    if expected_basis and expected_basis != basis_id:
+        _fit.cache_clear()
+        mean, components, points, _, basis_id = _fit()
+    if not points:
+        raise ValueError("no indexed chunks to project against")
     q = np.asarray(embed_query(text), dtype=float)
+    if q.shape != mean.shape or not np.isfinite(q).all():
+        raise ValueError("query embedding does not match the indexed corpus")
     coord = (q - mean) @ components.T
 
     neighbors = [
@@ -83,6 +114,7 @@ def project_query(text: str, k: int = 3) -> dict:
         "x": float(coord[0]),
         "y": float(coord[1]),
         "z": float(coord[2]),
+        "basis_id": basis_id,
         "text": text,
         "neighbors": neighbors,
     }

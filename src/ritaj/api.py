@@ -643,7 +643,7 @@ def viz_redirect():
 
 
 @app.get("/admin/points", dependencies=_ADMIN)
-def admin_points():
+def admin_points(refresh: bool = False):
     """The stored chunks projected to 3D via PCA.
 
     Returns an empty projection rather than 500 when no collection exists. A
@@ -653,8 +653,8 @@ def admin_points():
     """
     if not vectorstore.collection_ready():
         return {"points": [], "explained_variance": [0.0, 0.0, 0.0],
-                "corpus": "none-indexed"}
-    return viz.points()
+                "basis_id": "empty", "corpus": "none-indexed"}
+    return viz.points(refresh=refresh)
 
 
 @app.get("/admin/chunks", dependencies=_ADMIN)
@@ -688,9 +688,12 @@ def admin_eval_threshold():
 
 
 @app.post("/admin/query", dependencies=_ADMIN)
-def admin_query(req: ChatRequest):
+def admin_query(req: ChatRequest, basis_id: str = ""):
     """Embed a query and place it in the same 3D space as the chunks."""
-    return viz.project_query(req.message)
+    try:
+        return viz.project_query(req.message, expected_basis=basis_id[:64])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post("/admin/trace", dependencies=_ADMIN)

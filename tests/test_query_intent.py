@@ -98,6 +98,17 @@ def test_admission_and_course_registration_never_cross_route():
     assert {intent.classify(q).id for q in courses} == {"course-registration"}
 
 
+def test_recommendation_route_paraphrase_expands_only_navigation_queries():
+    question = "Where do I send a request for a recommendation from an instructor?"
+    queries = intent.queries_for(question, "en")
+    assert intent.classify(question).id == "recommendation-requests"
+    assert queries[0] == question
+    assert queries[1] == "where do i find Recommendation Requests on Ritaj"
+    assert intent.classify("كيف احصل على رسالة توصية؟").id == "recommendation-requests"
+    assert intent.classify("How do I write a recommendation letter?") is None
+    assert intent.classify("What is a recommendation?") is None
+
+
 # --- Arabic normalization and reviewed aliases -------------------------------
 def test_the_misspelled_arabic_case_reaches_the_same_intent():
     """r2-06: «الجداد» for «الجدد», and no question particle."""
