@@ -287,6 +287,25 @@ async def _public_error_handler(request: Request, exc: errors.PublicError):
     return JSONResponse(exc.public(locale), status_code=exc.http_status, headers=headers)
 
 
+@app.exception_handler(Exception)
+async def _unexpected_error_handler(request: Request, exc: Exception):
+    """Anything that is not a PublicError still leaves as a stable code.
+
+    Without this, an unhandled exception reached the student as Starlette's
+    plain-text `Internal Server Error`, with no code a client could map to
+    wording and no request id to find the traceback by — what every
+    retrieval-bound question returned live on 22 Nov 2026.
+    """
+    request_id = getattr(request.state, "request_id", "")
+    log.exception("%s %s unhandled request_id=%s", request.method, request.url.path, request_id)
+    locale = request.headers.get("accept-language", "en")[:2].lower()
+    body = errors.INTERNAL().public(locale)
+    if request_id:
+        body["request_id"] = request_id
+    return JSONResponse(body, status_code=500,
+                        headers={"X-Request-ID": request_id} if request_id else None)
+
+
 def _admit(request: Request, req: ChatRequest) -> str:
     """Everything that must hold before the REQUEST is accepted. Returns the id.
 
@@ -894,6 +913,19 @@ def _known_route(req: ChatRequest) -> tuple[str, dict] | None:
     return entry.directions(locale), action
 
 
+def _record_known_route(req: ChatRequest, request: Request, answer: str, action: dict) -> None:
+    """Log a reviewed-alias answer like every other answer.
+
+    This path used to return without a chat-log row, so /admin/usage counted
+    neither the most common kind of answer nor the phrasings that reached it —
+    the evidence needed to tell which aliases students actually use.
+    """
+    chatlog.record(req.message, answer, verdict="reviewed_navigation",
+                   sources=[f"navigation:{action.get('id', '')}"],
+                   user=req.user, session=req.session_id, client=req.client,
+                   request_id=getattr(request.state, "request_id", ""))
+
+
 def _calendar_route(req: ChatRequest) -> dict | None:
     """Observed current calendar fact plus the reviewed path to check it."""
     if not settings.navigation_only:
@@ -999,15 +1031,19 @@ def _cited_passages(passages, answer_text: str):
     return [passages[i] for i in sorted(indices) if 0 <= i < len(passages)]
 
 
-def _abstain(question: str, log: dict) -> dict:
+def _abstain(question: str, log: dict, *, verdict: str = "abstained") -> dict:
     """No retrieved source cleared the relevance floor — say so, spend no tokens.
 
     Reaching the LLM with an empty source list invites it to answer from
     parametric memory, which is the one thing a grounded assistant must not do.
+
+    `verdict` is what the chat log records. The response keeps the `abstained`
+    grounding verdict published clients already render; a degraded answer is
+    told apart in the log, where the operator looks, not in the client.
     """
     text = (_navigation_fallback(question) if settings.navigation_only else
             generate.localized(generate.NO_SOURCES, generate.NO_SOURCES_AR, question))
-    chatlog.record(question, text, verdict="abstained", **log)
+    chatlog.record(question, text, verdict=verdict, **log)
     body = {
         "answer": text,
         "repaired": False,
@@ -1020,6 +1056,26 @@ def _abstain(question: str, log: dict) -> dict:
     if action:
         body["navigation"] = action
     return body
+
+
+def _retrieval_failed(exc: Exception, question: str, log_fields: dict) -> dict:
+    """The store could not be read. Degrade instead of a bare 500.
+
+    Measured 22 Nov 2026: with the hosted vector store unreadable, every
+    question that reached retrieval answered `500 Internal Server Error` while
+    /live, /ready and /health all reported OK. Navigation must not depend on
+    the corpus, so in navigation-only mode the student still gets the reviewed
+    Site Map path. A full-RAG deployment has no honest fallback answer and
+    reports NOT_READY ("try again shortly") with a stable code instead.
+
+    The verdict `retrieval_unavailable` is what monitoring and /admin/log
+    should alert on; the traceback stays in the protected log.
+    """
+    log.error("retrieval failed request_id=%s", log_fields.get("request_id", ""),
+              exc_info=exc)
+    if not settings.navigation_only:
+        raise errors.NOT_READY(detail=f"retrieval failed: {type(exc).__name__}")
+    return _abstain(question, log_fields, verdict="retrieval_unavailable")
 
 
 @app.post("/v2/chat")
@@ -1039,6 +1095,7 @@ def chat(req: ChatRequest, request: Request):
     if route:
         ratelimit.check(ratelimit.client_ip(request), req.session_id)
         answer_text, action = route
+        _record_known_route(req, request, answer_text, action)
         return {
             "answer": answer_text, "repaired": False, "sources": [],
             "grounding": {"verdict": "reviewed_navigation"},
@@ -1090,9 +1147,19 @@ def chat(req: ChatRequest, request: Request):
     profile = timing.Profile()
     with profile.span("condense"):
         query = req.message if settings.navigation_only else generate.condense(req.message, history)
+    failure: Exception | None = None
     with profile.span("retrieve"):
-        passages = retrieve(query, k=1 if settings.navigation_only else None,
-                            profile=profile)
+        try:
+            passages = retrieve(query, k=1 if settings.navigation_only else None,
+                                profile=profile)
+        except errors.PublicError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — any store failure degrades the same way
+            failure = exc
+    # Handled outside the span: PublicError is frozen, and raising it through a
+    # generator-based context manager fails when the manager sets __traceback__.
+    if failure is not None:
+        return _retrieval_failed(failure, req.message, _log)
     if not passages:
         return _abstain(req.message, _log)
     retrieved_route = _retrieved_route(req, passages)
@@ -1195,6 +1262,7 @@ def chat_stream_route(req: ChatRequest, request: Request):
         ratelimit.check(ratelimit.client_ip(request), req.session_id)
         answer_text, action = route
         request_id = getattr(request.state, "request_id", "")
+        _record_known_route(req, request, answer_text, action)
         def route_events():
             yield f"data: {json.dumps({'type': 'token', 'text': answer_text})}\n\n"
             yield f"data: {json.dumps({'type': 'navigation', 'action': action})}\n\n"
@@ -1268,9 +1336,28 @@ def chat_stream_route(req: ChatRequest, request: Request):
         profile = timing.Profile()
         with profile.span("condense"):
             query = req.message if settings.navigation_only else generate.condense(req.message, history)
+        failure: Exception | None = None
         with profile.span("retrieve"):
-            passages = retrieve(query, k=1 if settings.navigation_only else None,
-                                profile=profile)
+            try:
+                passages = retrieve(query, k=1 if settings.navigation_only else None,
+                                    profile=profile)
+            except errors.PublicError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — see _retrieval_failed
+                failure = exc
+        if failure is not None:
+            try:
+                result = _retrieval_failed(failure, req.message, _log)
+            except errors.PublicError as public:
+                # The response is already open: report it as an event.
+                yield f"data: {json.dumps({'type': 'error', **public.public()})}\n\n"
+                yield f"data: {done}\n\n"
+                return
+            yield f"data: {json.dumps({'type': 'blocked', 'category': 'no_reviewed_route', 'answer': result['answer']})}\n\n"
+            if result.get("navigation"):
+                yield f"data: {json.dumps({'type': 'navigation', 'action': result['navigation']})}\n\n"
+            yield f"data: {done}\n\n"
+            return
         if not passages:
             # Nothing cleared the abstention floor. Emit the decline as the
             # answer and stop — no LLM call, so an unanswerable question costs
