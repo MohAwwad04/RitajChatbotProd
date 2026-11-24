@@ -38,6 +38,13 @@ DEFAULTS: dict = {
     # questions the corpus can actually answer.
     "expired_penalty": 3.0,
     "language_penalty": 0.5,
+    # Navigation-only mode. The reranker-score floor a route note must clear
+    # before its page is offered, and whether a question must contain a route
+    # word ("where", "وين", "open"…) to reach retrieval at all (1 = required).
+    # Defaults were selected on a dev set on 24 Nov 2026 and scored once on a
+    # held-out set: see docs/ROUTING_CALIBRATION.md before changing them.
+    "nav_min_relevance": 0.05,
+    "nav_require_route_words": 0,
     # Chunking (changing these needs a re-index to take effect)
     "chunk_target": 120,
     "chunk_overlap": 20,
@@ -93,6 +100,14 @@ SPEC: list[dict] = [
      "min": 0.0, "max": 20.0, "step": 0.5, "group": "Retrieval", "requires": "live",
      "help": "Rank penalty for a source past its effective_to date, unless the "
              "question names that year."},
+    {"key": "nav_min_relevance", "label": "Route-note floor (navigation)", "type": "float",
+     "min": 0.0, "max": 1.0, "step": 0.01, "group": "Retrieval", "requires": "live",
+     "help": "Navigation-only mode: minimum reranker score before a route note's page "
+             "is offered. Below it the student gets the Site Map fallback."},
+    {"key": "nav_require_route_words", "label": "Require route words (navigation)",
+     "type": "int", "min": 0, "max": 1, "group": "Retrieval", "requires": "live",
+     "help": "1: a question must contain where/find/open/وين/كيف… to reach retrieval. "
+             "0: every in-scope question is searched; the floor and topic check decide."},
     {"key": "language_penalty", "label": "Other-language penalty", "type": "float",
      "min": 0.0, "max": 5.0, "step": 0.1, "group": "Retrieval", "requires": "live",
      "help": "Rank penalty for a source in the other language. Small on purpose — "

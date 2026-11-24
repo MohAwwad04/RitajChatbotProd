@@ -386,6 +386,40 @@ def _source_topic_match(question: str, action: Action,
     return bool(_route_terms(question) & (terms - others))
 
 
+def _intent_agrees(question: str, action: Action) -> bool:
+    """Two independent signals name the same reviewed page.
+
+    The topic check above needs the student's exact word in the page's labels,
+    which rejects ordinary vocabulary ("drop" for Withdraw, «انسحب», «شكوى»)
+    and any page sharing words with another ("final exam"). A reviewed route
+    intent (data/query_intents.yaml) matching the question, AND retrieval
+    ranking that same page's own route note first, is stronger evidence than a
+    shared word — and still cannot name a page outside this registry. The
+    write/translate guard still applies.
+    """
+    from . import intent  # noqa: PLC0415 — intent does not import navigation
+
+    if re.search(r"\b(write|compose|draft|translate|definition|meaning)\b|"
+                 r"(اكتب|كتابه|ترجم|معني|تعريف)", _normalize(question)):
+        return False
+    hit = intent.classify(question)
+    return bool(hit and hit.route == action.id)
+
+
+def _intent_conflicts(question: str, action: Action) -> bool:
+    """A reviewed intent says this question is about something ELSE.
+
+    «نسيت كلمه المرور» is recognised as password-recovery (a page that is not
+    enabled); the Change Password note shares its words, but that page needs
+    the very sign-in the student has lost. When the reviewed layer has named
+    the need and it is not this page, a word overlap must not override it.
+    """
+    from . import intent  # noqa: PLC0415
+
+    hit = intent.classify(question)
+    return bool(hit and hit.route != action.id)
+
+
 def resolve(
     question: str,
     passages: list[tuple[str, dict]] | None = None,
@@ -426,7 +460,9 @@ def resolve(
         ]
         if len(referenced) == 1:
             action = referenced[0]
-            if _source_topic_match(question, action, registry):
+            if _intent_conflicts(question, action):
+                return None
+            if _source_topic_match(question, action, registry) or _intent_agrees(question, action):
                 return {**action.payload(locale), "confidence": 0.8, "matched": "source"}
 
     # 3. A model tool-call returning an action id is designed for but not

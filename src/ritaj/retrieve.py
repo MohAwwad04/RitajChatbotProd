@@ -145,6 +145,12 @@ def _language_penalty(meta: dict, wanted: str) -> float:
     language = meta.get("language") or ""
     if not language or language == wanted:
         return 0.0
+    # A route note records Ritaj's own menu labels, which are English; there is
+    # no Arabic twin to prefer. Penalising an Arabic question for matching the
+    # only note that exists can never pick a better source — measured on the dev
+    # set, it only pushed every Arabic route match below the floor.
+    if meta.get("fact_type") == "navigation-route":
+        return 0.0
     return runtime_config.get("language_penalty")
 
 
@@ -240,8 +246,9 @@ def _rerank_over(question: str, queries: list[str],
 
 
 def _relevance_floor() -> float:
-    floor = runtime_config.get("min_relevance")
-    return max(floor, 0.5) if settings.navigation_only else floor
+    if settings.navigation_only:
+        return runtime_config.get("nav_min_relevance")
+    return runtime_config.get("min_relevance")
 
 
 def _select(question: str, reranked: list[tuple[tuple[str, dict], float]],

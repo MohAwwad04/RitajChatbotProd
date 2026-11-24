@@ -1,0 +1,362 @@
+[
+ {
+  "id": "p01",
+  "q": "where do I check my exam grades from this term",
+  "expect": [
+   "published-grades",
+   "academic-record"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p02",
+  "q": "i need to withdraw from one of my classes",
+  "expect": [
+   "withdraw-course"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p03",
+  "q": "check my account balance with the university",
+  "expect": [
+   "financial-record"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p04",
+  "q": "where can I see when my finals are",
+  "expect": [
+   "final-exam-schedule",
+   "final-exams-all"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p05",
+  "q": "show me the course offerings this semester",
+  "expect": [
+   "course-browser"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p06",
+  "q": "how do I register my classes for next semester",
+  "expect": [
+   "course-registration"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p07",
+  "q": "need a letter of recommendation from my professor",
+  "expect": [
+   "recommendation-requests"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p08",
+  "q": "request an official transcript",
+  "expect": [
+   "official-documents"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p09",
+  "q": "update my email and phone in ritaj",
+  "expect": [
+   "contact-information"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p10",
+  "q": "my advisor's study plan sheet",
+  "expect": [
+   "advisory-plan",
+   "student-plan"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p11",
+  "q": "apply for a scholarship",
+  "expect": [
+   "scholarship-application",
+   "siblings-scholarship"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p12",
+  "q": "part time job at the university for students",
+  "expect": [
+   "student-employment"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p13",
+  "q": "messages from my academic advisor",
+  "expect": [
+   "academic-messages"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p14",
+  "q": "submit a suggestion or complaint",
+  "expect": [
+   "complaints"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p15",
+  "q": "when does the semester start",
+  "expect": [
+   "academic-calendar"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p16",
+  "q": "reset my ritaj password",
+  "expect": [
+   "change-password"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p17",
+  "q": "university announcements board",
+  "expect": [
+   "message-boards"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p18",
+  "q": "وين بلاقي علامات المواد",
+  "expect": [
+   "published-grades",
+   "academic-record"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p19",
+  "q": "كيف بنسحب من مساق",
+  "expect": [
+   "withdraw-course"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p20",
+  "q": "قديش علي ذمم مالية",
+  "expect": [
+   "financial-record"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p21",
+  "q": "متى امتحاناتي الفاينل",
+  "expect": [
+   "final-exam-schedule",
+   "final-exams-all"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p22",
+  "q": "بدي اسجل مواد الفصل الجاي",
+  "expect": [
+   "course-registration"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p23",
+  "q": "بدي توصية من الدكتور",
+  "expect": [
+   "recommendation-requests"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p24",
+  "q": "بدي كشف علامات رسمي",
+  "expect": [
+   "official-documents"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p25",
+  "q": "بدي اعدل رقم تلفوني",
+  "expect": [
+   "contact-information"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p26",
+  "q": "خطتي الدراسية",
+  "expect": [
+   "student-plan",
+   "advisory-plan"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p27",
+  "q": "منحة الاخوة",
+  "expect": [
+   "siblings-scholarship"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p28",
+  "q": "شغل طلابي بالجامعة",
+  "expect": [
+   "student-employment"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p29",
+  "q": "رسائل المرشد الاكاديمي",
+  "expect": [
+   "academic-messages"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p30",
+  "q": "التقويم الاكاديمي",
+  "expect": [
+   "academic-calendar"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p31",
+  "q": "بدي اغير كلمة السر",
+  "expect": [
+   "change-password"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p32",
+  "q": "امتحانات النص",
+  "expect": [
+   "midterm-exams"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p33",
+  "q": "ساعات العمل التطوعي",
+  "expect": [
+   "community-work"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "p34",
+  "q": "تخصص فرعي",
+  "expect": [
+   "registration-of-minor",
+   "minor-claim"
+  ],
+  "kind": "positive"
+ },
+ {
+  "id": "n01",
+  "q": "how do I apply to Birzeit as a new student",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n02",
+  "q": "what is the tuition for engineering",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n03",
+  "q": "where is the university located",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n04",
+  "q": "what's the weather today",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n05",
+  "q": "who is the dean of engineering",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n06",
+  "q": "كم رسوم الساعة للهندسة",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n07",
+  "q": "كيف اقدم طلب التحاق بالجامعة",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n08",
+  "q": "وين موقف السيارات",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n09",
+  "q": "مين رئيس الجامعة",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ },
+ {
+  "id": "n10",
+  "q": "اكتب لي قصيدة",
+  "expect": [
+   "site-map"
+  ],
+  "kind": "negative"
+ }
+]

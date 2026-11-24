@@ -78,27 +78,30 @@ intents:
     canonical_ar: تسجيل المساقات والشعب في بوابة ريتاج لهذا الفصل وكيفيه اضافه او حذف مساق
     canonical_en: registering for courses and sections on the Ritaj portal this semester, adding or dropping a course
     patterns_ar:
-      - "(اسجل|تسجيل|انزل|اضيف|احذف|اسحب)\\s*.{0,12}(مساق|مساقات|مواد|ماده|شعبه|كورس)"
+      - "(اسجل|تسجيل|انزل|اضيف|احذف)\\s*.{0,12}(مساق|مساقات|مواد|ماده|شعبه|كورس)"
       - "(تسجيل|جدول)\\s*.{0,10}(المساقات|المواد|الفصل)"
     patterns_en:
-      - "\\b(register|registering|add|drop|withdraw|enrol|enroll)\\b.{0,20}\\b(courses?|subjects?|sections?|class(es)?)\\b"
+      - "\\b(register|registering|add|drop|enrol|enroll)\\b.{0,20}\\b(courses?|subjects?|sections?|class(es)?)\\b"
       - "\\bcourse registration\\b"
     excludes_ar: []
     excludes_en: []
     notes: >-
       The other side of the collision. Exists so that admission and course
       registration cannot cross-route: each must be reachable, and neither may
-      answer the other's question.
+      answer the other's question. "withdraw"/«اسحب» moved to route-withdraw-course
+      (the W Request page) on 24 Nov 2026; add/drop stays here.
+    route: course-registration
 
   - id: password-recovery
     canonical_ar: نسيت كلمه المرور لحساب ريتاج كيف استعيد كلمه السر او اعيد تعيينها
     canonical_en: forgot my Ritaj password, how to recover or reset the account password
     patterns_ar:
-      - "(نسيت|ضاعت|فقدت)\\s*.{0,12}(كلمه\\s*المرور|كلمه\\s*السر|الباسورد|الرقم\\s*السري)"
-      - "(استعاده|استرجاع|تغيير|اعاده\\s*تعيين)\\s*.{0,12}(كلمه\\s*المرور|كلمه\\s*السر|الباسورد)"
+      # «كلمه مرور ريتاج» (no article) is as common as «كلمه المرور»; both forms.
+      - "(نسيت|ضاعت|فقدت)\\s*.{0,12}(كلمه\\s*(ال)?مرور|كلمه\\s*(ال)?سر|الباسورد|باسورد|الرقم\\s*السري)"
+      - "(استعاده|استرجاع|اعاده\\s*تعيين)\\s*.{0,12}(كلمه\\s*(ال)?مرور|كلمه\\s*(ال)?سر|الباسورد|باسورد)"
       - "(ما\\s*بقدر|لا\\s*استطيع)\\s*.{0,12}(ادخل|الدخول)\\s*.{0,12}(ريتاج|حسابي)"
     patterns_en:
-      - "\\b(forgot|lost|reset|recover|change)\\b.{0,20}\\bpassword\\b"
+      - "\\b(forgot|lost|reset|recover)\\b.{0,20}\\bpassword\\b"
       - "\\b(can'?t|cannot|unable to)\\b.{0,20}\\b(log ?in|sign ?in|access)\\b.{0,20}\\b(ritaj|my account)\\b"
     excludes_ar: []
     excludes_en: []
@@ -136,6 +139,7 @@ intents:
       A route question can name a recommendation request without using the
       exact Ritaj menu label. The canonical query is the reviewed label already
       present in the approved route note; it affects retrieval, never the URL.
+    route: recommendation-requests
 
   - id: university-location
     canonical_ar: اين تقع جامعه بيرزيت وموقع الحرم الجامعي وعنوان الجامعه
@@ -172,6 +176,291 @@ intents:
 # The honest way to measure misspelling robustness is a held-out set of real
 # student questions nobody tuned against. That set does not exist yet — the two
 # QA rounds are all the real input there is, and it is already spent.
+  # ---- Route intents (24 Nov 2026) -----------------------------------------
+  # One per reviewed Ritaj page that students ask for in their own words.
+  # `route` names the navigation action; the page is offered only when
+  # retrieval ALSO ranks that page's route note first above the floor
+  # (navigation._intent_agrees). Vocabulary comes from each route note's
+  # reviewed "Related searches" line and the dev phrasings in
+  # data/eval/routing/dev.json, never from the held-out set (docs/ROUTING_CALIBRATION.md). canonical_en is the menu
+  # wording the English-only route notes use.
+
+  - id: route-published-grades
+    route: published-grades
+    canonical_ar: اين اجد العلامات المنشوره في ريتاج
+    canonical_en: where do i find Published Grades, my course marks, on Ritaj
+    patterns_ar:
+      - "(علاماتي|علامات|العلامات|علامه|نتايج|نتيجه|درجات)"
+    patterns_en:
+      - "\\b(grades?|marks?)\\b"
+    excludes_ar:
+      - "(القبول|التوجيهي|معدل|كشف|التراكمي)"
+    excludes_en:
+      - "\\b(admission|gpa|average|transcript|cumulative)\\b"
+    notes: Dev c-01, c-02, c-28. Published Grades is the per-course marks page.
+
+  - id: route-academic-record
+    route: academic-record
+    canonical_ar: اين اجد السجل الاكاديمي والمعدل التراكمي في ريتاج
+    canonical_en: where do i find my Academic Record and GPA on Ritaj
+    patterns_ar:
+      - "(معدلي|المعدل\\s*التراكمي|التراكمي|السجل\\s*الاكاديمي|سجلي\\s*الاكاديمي)"
+    patterns_en:
+      - "\\b(gpa|academic record|cumulative average)\\b"
+    excludes_ar:
+      - "(القبول|التوجيهي)"
+    excludes_en:
+      - "\\badmission\\b"
+    notes: Route note searches "my gpa", «معدلي», «السجل الاكاديمي». Dev d-05, d-06.
+
+  - id: route-financial-record
+    route: financial-record
+    canonical_ar: اين اجد السجل المالي ورصيدي في ريتاج
+    canonical_en: where do i find my Financial Record and balance on Ritaj
+    patterns_ar:
+      - "(رصيدي|ذممي|الذمم|ذمم|الوضع\\s*المالي|السجل\\s*المالي|مستحقات)"
+      - "علي\\s*.{0,10}(رسوم|مصاري|فلوس|ذمم)"
+    patterns_en:
+      - "\\b(my balance|financial record|i owe|owe the university|my fees|outstanding (fees|balance))\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: >-
+      The student's OWN balance (route note: "my balance", «رصيدي», «الوضع المالي»).
+      Deliberately not general tuition prices, which no Ritaj page here answers.
+      Dev c-03, c-04.
+
+  - id: route-final-exam-schedule
+    route: final-exam-schedule
+    canonical_ar: اين اجد جدول امتحاناتي النهاييه في ريتاج
+    canonical_en: where do i find My Final Exam Schedule on Ritaj
+    patterns_ar:
+      - "(امتحاناتي|امتحاني|امتحانات|امتحان)\\s*.{0,10}(النهاييه|النهايي|الفاينل|فاينل)"
+    patterns_en:
+      - "\\bfinals?\\b.{0,10}\\b(exams?|schedule)\\b|\\bmy finals\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "my final exams", "when are my final exams". Dev c-05, c-06.
+
+  - id: route-midterm-exams
+    route: midterm-exams
+    canonical_ar: اين اجد جدول امتحانات الساعه النصفيه في ريتاج
+    canonical_en: where do i find the Midterm Exams Schedule on Ritaj
+    patterns_ar:
+      - "(امتحانات|امتحان)\\s*.{0,8}(الساعه|النصفي|النصفيه|الميد|ميد)"
+    patterns_en:
+      - "\\b(mid-?terms?|hour exams?)\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "midterm exam schedule", «جدول امتحانات الساعه». Dev c-23.
+
+  - id: route-withdraw-course
+    route: withdraw-course
+    canonical_ar: طلب انسحاب من مساق في ريتاج
+    canonical_en: withdraw from a course, W Request on Ritaj
+    patterns_ar:
+      - "(انسحب|انسحاب|اسحب|سحب)\\s*.{0,12}(ماده|مساق|مواد|مساقات|كورس)"
+      - "طلب\\s*w\\b"
+    patterns_en:
+      - "\\b(withdraw|withdrawal)\\b.{0,25}\\b(course|class|subject)\\b|\\bcourse withdrawal\\b|\\bw request\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "withdraw from a course", «طلب انسحاب من مساق». Dev c-08.
+
+  - id: route-course-schedule
+    route: course-schedule
+    canonical_ar: اين اجد جدولي الدراسي في ريتاج
+    canonical_en: where do i find my Course Schedule, my timetable, on Ritaj
+    patterns_ar:
+      - "(جدولي|جدول\\s*(محاضراتي|المحاضرات|دوامي|مساقاتي|موادي)|الجدول\\s*الدراسي)"
+    patterns_en:
+      - "\\b(timetable|my schedule|class schedule|course schedule|scedule)\\b"
+    excludes_ar:
+      - "امتحان"
+    excludes_en:
+      - "\\bexams?\\b"
+    notes: Route note searches "my timetable", «جدولي», «الجدول الدراسي». Dev c-15, c-16, c-27.
+
+  - id: route-library-books
+    route: library-books
+    canonical_ar: الكتب المستعاره من المكتبه في ريتاج
+    canonical_en: where do i find Library Books, my borrowed books, on Ritaj
+    patterns_ar:
+      - "(مستعار|مستعيره|مستعيرها|مستعيرهم|استعرت|استعاره)"
+      - "(كتب|الكتب)\\s*.{0,20}المكتبه"
+    patterns_en:
+      - "\\b(borrowed|library loans?|library books?)\\b|\\bborrow\\b.{0,25}\\blibrary\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "my borrowed books", «الكتب المستعاره». Dev c-13, c-14.
+
+  - id: route-scholarship-application
+    route: scholarship-application
+    canonical_ar: طلب منحه او مساعده ماليه في ريتاج
+    canonical_en: where do i find the Scholarship Application, student aid, on Ritaj
+    patterns_ar:
+      - "(منحه|منح|مساعده\\s*ماليه|مساعدات\\s*ماليه)"
+    patterns_en:
+      - "\\b(scholarships?|financial aid|student aid)\\b"
+    excludes_ar:
+      - "(الاخوه|الاشقاء|اخوه|اخواني)"
+    excludes_en:
+      - "\\b(siblings?|brothers?)\\b"
+    notes: Route note searches "apply for a scholarship", «طلب منحه». Dev c-17, c-18.
+
+  - id: route-siblings-scholarship
+    route: siblings-scholarship
+    canonical_ar: منحه الاخوه في ريتاج
+    canonical_en: where do i find the Siblings Scholarship on Ritaj
+    patterns_ar:
+      - "منح\\S*\\s*.{0,6}(الاخوه|الاشقاء|اخوه)"
+    patterns_en:
+      - "\\b(siblings?|brothers?)\\b.{0,15}\\bscholarship\\b|\\bscholarship\\b.{0,15}\\b(siblings?|brothers?)\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "sibling scholarship", «منحه الاخوه».
+
+  - id: route-contact-information
+    route: contact-information
+    canonical_ar: تعديل معلومات الاتصال ورقم الجوال في ريتاج
+    canonical_en: where do i find My Contact Information to change my phone number on Ritaj
+    patterns_ar:
+      - "(اغير|تغيير|اعدل|تعديل|احدث|تحديث)\\s*.{0,15}(رقم|جوالي|جوال|تلفوني|هاتفي|ايميلي|بريدي|عنواني|معلومات\\s*الاتصال)"
+    patterns_en:
+      - "\\b(change|update|edit)\\b.{0,25}\\b(phone|mobile|email|address|contact)\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "change my phone number", «معلومات الاتصال». Dev c-19, c-20.
+
+  - id: route-official-documents
+    route: official-documents
+    canonical_ar: طلب وثايق رسميه من ريتاج
+    canonical_en: where do i find the Official Documents Request on Ritaj
+    patterns_ar:
+      - "(وثيقه|وثايق|شهاده\\s*قيد|افاده|ورقه\\s*اثبات|اثبات\\s*.{0,8}طالب)"
+    patterns_en:
+      - "\\b(official documents?|request (a |an )?(official )?transcript|enrol?lment (letter|certificate)|graduation certificate)\\b"
+    excludes_ar:
+      - "(القبول|الالتحاق|التحاق)"
+    excludes_en:
+      - "\\b(admission|apply)\\b"
+    notes: Route note searches "request transcript", "graduation certificate". Dev c-11, c-12.
+
+  - id: route-student-plan
+    route: student-plan
+    canonical_ar: الخطه الدراسيه والمواد المتبقيه للتخرج في ريتاج
+    canonical_en: where do i find my Student Plan, my study plan, on Ritaj
+    patterns_ar:
+      - "(خطتي|الخطه\\s*الدراسيه|خطه\\s*الطالب|الباقيه\\s*علي|المتبقيه|للتخرج)"
+    patterns_en:
+      - "\\b(study plan|degree plan|(still )?need to graduate|left to graduate|remaining courses)\\b"
+    excludes_ar:
+      - "(الاسترشاديه|الارشاد)"
+    excludes_en:
+      - "\\badvisory\\b"
+    notes: Route note searches "my study plan", «الخطه الدراسيه». Dev c-21, c-22.
+
+  - id: route-advisory-plan
+    route: advisory-plan
+    canonical_ar: الخطه الاسترشاديه في ريتاج
+    canonical_en: where do i find the Advisory Plan Sheet on Ritaj
+    patterns_ar:
+      - "(الاسترشاديه|خطه\\s*الارشاد)"
+    patterns_en:
+      - "\\badvisory plan\\b|\\badvisor plan sheet\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "my advisory plan", «الخطه الاسترشاديه».
+
+  - id: route-complaints
+    route: complaints
+    canonical_ar: الشكاوي والاقتراحات في ريتاج
+    canonical_en: where do i find Complaints and Suggestions on Ritaj
+    patterns_ar:
+      - "(شكوي|شكوه|شكاوي|اشتكي|اقتراح|اقتراحات)"
+    patterns_en:
+      - "\\b(complain|complaints?|suggestions?)\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "send a complaint", "make a suggestion". Dev c-25, c-26.
+
+  - id: route-student-employment
+    route: student-employment
+    canonical_ar: عمل الطالب وتشغيل الطلبه في ريتاج
+    canonical_en: where do i find Student Employment, a student job, on Ritaj
+    patterns_ar:
+      - "(اشتغل|شغل|عمل|توظيف|تشغيل)\\s*.{0,15}(بالجامعه|الطلبه|كطالب|الطالب|طلابي)"
+    patterns_en:
+      - "\\b(student (job|employment|work)|work study|job on campus|campus job)\\b"
+    excludes_ar:
+      - "(مجتمع|تطوع)"
+    excludes_en: []
+    notes: Route note searches "student job", «عمل الطالب», «تشغيل الطلبه». Dev c-29, c-30.
+
+  - id: route-community-work
+    route: community-work
+    canonical_ar: تسجيل العمل المجتمعي وساعات خدمه المجتمع في ريتاج
+    canonical_en: where do i find Registration of Community Work, community service hours, on Ritaj
+    patterns_ar:
+      - "(خدمه\\s*مجتمع|خدمه\\s*المجتمع|العمل\\s*المجتمعي|عمل\\s*مجتمعي|تطوع)"
+    patterns_en:
+      - "\\b(community (service|work)|volunteer(ing)?)\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "register community work", "community service hours". Dev c-35, c-36.
+
+  - id: route-minor-claim
+    route: minor-claim
+    canonical_ar: طلب تخصص فرعي في ريتاج
+    canonical_en: where do i find Claiming Minor, apply for a minor, on Ritaj
+    patterns_ar:
+      - "تخصص\\s*فرعي"
+    patterns_en:
+      - "\\b(minor)\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "apply for a minor", «طلب تخصص فرعي». Dev c-32.
+
+  - id: route-academic-messages
+    route: academic-messages
+    canonical_ar: الرسايل الاكاديميه ورسايل المرشد في ريتاج
+    canonical_en: where do i find Academic Messages, advisor messages, on Ritaj
+    patterns_ar:
+      - "(رسايل|رساله)\\s*.{0,10}(المرشد|الاكاديميه|اكاديميه)"
+    patterns_en:
+      - "\\b(academic|advisor) messages?\\b|\\bmessages?\\b.{0,15}\\badvisor\\b"
+    excludes_ar: []
+    excludes_en: []
+    notes: Route note searches "advisor messages", «رسايل المرشد».
+
+  - id: route-change-password
+    route: change-password
+    canonical_ar: تغيير كلمه المرور في ريتاج
+    canonical_en: where do i find Change Password on Ritaj
+    patterns_ar:
+      - "(اغير|تغيير|احدث|تحديث)\\s*.{0,10}(كلمه\\s*(ال)?مرور|كلمه\\s*(ال)?سر|الباسورد|باسورد)"
+    patterns_en:
+      - "\\b(change|update)\\b.{0,20}\\bpassword\\b"
+    excludes_ar:
+      - "نسيت"
+    excludes_en:
+      - "\\bforgot\\b"
+    notes: >-
+      Route note searches "change my password", «تغيير كلمه المرور». Forgetting a
+      password stays with password-recovery: this page needs the student signed in.
+
+  - id: route-phone-directory
+    route: phone-directory
+    canonical_ar: دليل الهاتف وارقام الطواري
+    canonical_en: where do i find the university Phone Directory and emergency phone numbers
+    patterns_ar:
+      - "(دليل\\s*الهاتف|ارقام\\s*الطواري|ارقام\\s*الهواتف)"
+    patterns_en:
+      - "\\b(phone directory|emergency (phone )?numbers?|phone numbers?)\\b"
+    excludes_ar: []
+    excludes_en:
+      - "\\b(change|update|my phone)\\b"
+    notes: Route note searches "university phone directory", "emergency phone numbers". Dev c-31.
+
 aliases:
   - from: "وين"
     to: "اين"

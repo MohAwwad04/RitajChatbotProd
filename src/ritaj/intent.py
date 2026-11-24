@@ -62,6 +62,11 @@ class Intent:
     excludes_ar: tuple[re.Pattern[str], ...] = ()
     excludes_en: tuple[re.Pattern[str], ...] = ()
     notes: str = ""
+    # A navigation action id when this intent asks for one reviewed Ritaj page.
+    # It still only decides what is searched for: the page is offered only if
+    # retrieval independently ranks that page's own route note first, above the
+    # floor (navigation.resolve). Neither signal alone can route.
+    route: str = ""
 
     def canonical(self, language: str) -> str:
         return self.canonical_ar if language == "ar" else self.canonical_en
@@ -130,6 +135,7 @@ def _load(path: str | None = None) -> tuple[tuple[Intent, ...], tuple[Alias, ...
             excludes_ar=_compile(record.get("excludes_ar")),
             excludes_en=_compile(record.get("excludes_en")),
             notes=str(record.get("notes") or ""),
+            route=str(record.get("route") or ""),
         ))
 
     aliases = []
@@ -209,4 +215,9 @@ def queries_for(question: str, language: str) -> list[str]:
         canonical = intent.canonical(language)
         if canonical and canonical != primary:
             out.append(canonical)
+        # Route notes hold Ritaj's English menu labels, so a route intent is
+        # also searched in its English phrasing: an Arabic question then has a
+        # query the reranker can score against the only note that exists.
+        if intent.route and intent.canonical_en and intent.canonical_en not in out:
+            out.append(intent.canonical_en)
     return out

@@ -984,6 +984,19 @@ _ROUTE_QUESTION = re.compile(
 )
 
 
+def _may_search_routes(req: ChatRequest) -> bool:
+    """Navigation-only: may this question reach retrieval at all?
+
+    With `nav_require_route_words` on, only questions carrying a route word
+    ("where", "وين", "open"…) are searched. Off, every in-scope question is,
+    and the route-note floor plus the topic check decide — see
+    runtime_config for how that setting was chosen.
+    """
+    if not runtime_config.get("nav_require_route_words"):
+        return True
+    return bool(_ROUTE_QUESTION.search(req.message))
+
+
 def _retrieved_route(req: ChatRequest, passages) -> tuple[str, dict] | None:
     """Use RAG evidence to select a reviewed click path for route questions."""
     if not passages or (not settings.navigation_only and not _ROUTE_QUESTION.search(req.message)):
@@ -1159,7 +1172,7 @@ def chat(req: ChatRequest, request: Request):
         if action:
             body["navigation"] = action
         return body
-    if settings.navigation_only and not _ROUTE_QUESTION.search(req.message):
+    if settings.navigation_only and not _may_search_routes(req):
         return _abstain(req.message, _log)
     # Conversation memory: retrieval sees a standalone rewrite of follow-ups;
     # generation sees the actual prior turns.
@@ -1346,7 +1359,7 @@ def chat_stream_route(req: ChatRequest, request: Request):
             yield f"data: {done}\n\n"
             return
 
-        if settings.navigation_only and not _ROUTE_QUESTION.search(req.message):
+        if settings.navigation_only and not _may_search_routes(req):
             result = _abstain(req.message, _log)
             yield f"data: {json.dumps({'type': 'blocked', 'category': 'no_reviewed_route', 'answer': result['answer']})}\n\n"
             if result.get("navigation"):

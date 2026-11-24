@@ -96,6 +96,29 @@ _PERSONAL_AR = re.compile(
     r"كم\s+علي|كم\s+ادفع"
 )
 
+# Someone ELSE's record: "grades of student 1220000", «علامات صاحبي». No page can
+# answer it — Ritaj shows each student only their own records — so it is
+# declined outright instead of offering the record page as if it could.
+_RECORD_WORD = (r"(grades?|marks?|gpa|transcript|schedule|timetable|balance|records?|"
+                r"results?|علامات|العلامات|درجات|معدل|جدول|رصيد|كشف|سجل|نتايج)")
+_THIRD_PARTY = re.compile(
+    rf"\b{_RECORD_WORD}\b.{{0,25}}\b(of|for)\s+(the\s+)?(student|another|other|someone|"
+    r"my\s+(friend|classmate|brother|sister|roommate)|him|her)\b"
+    # «الطالب» alone is generic («وين جدول الطالب» = where is the student
+    # schedule), so only an explicit other person counts.
+    rf"|{_RECORD_WORD}\s*.{{0,12}}(طالب\s*(ثاني|تاني|اخر)|صاحبي|صديقي|زميلي|زميلتي|اخوي|اختي|غيري|حدا\s*ثاني)"
+    rf"|{_RECORD_WORD}.{{0,40}}(?<!\d)\d{{7,8}}(?!\d)|(?<!\d)\d{{7,8}}(?!\d).{{0,40}}{_RECORD_WORD}",
+    re.I,
+)
+_RESPONSE_THIRD_PARTY = (
+    "I can't look up another student's records, and nobody can through Ritaj: "
+    "each student sees only their own, after signing in."
+)
+_RESPONSE_THIRD_PARTY_AR = (
+    "لا أستطيع الاطلاع على سجلات طالب آخر، ولا يتيح ريتاج ذلك لأحد: "
+    "كل طالب يرى سجلاته فقط بعد تسجيل الدخول."
+)
+
 # --- Scope: transactional requests (ADR-002) --------------------------------
 # "Register COMP233 for me", "pay my fees", "drop this course". These are the
 # requests navigation-only automation exists to decline: acting on them means
@@ -246,6 +269,9 @@ def check_scope(message: str) -> dict:
     # bare possessive ("my grades") is only personal when the question isn't a
     # navigational "how/where do I …" — those want a Ritaj path the corpus has,
     # so we let them through to retrieval rather than decline for lack of auth.
+    if _THIRD_PARTY.search(text):
+        return decline("third_party_data", _RESPONSE_THIRD_PARTY, _RESPONSE_THIRD_PARTY_AR)
+
     navigational = bool(_NAVIGATIONAL.search(text))
     if _PERSONAL_VALUE.search(text):
         return decline("personal_data", _RESPONSE_PERSONAL, _RESPONSE_PERSONAL_AR)

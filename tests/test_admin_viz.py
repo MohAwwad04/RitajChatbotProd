@@ -102,7 +102,10 @@ def test_trace_final_nodes_match_live_retrieval(monkeypatch):
     assert all(k == 5 for _, k in calls), "route-only trace must use the live candidate cap"
     assert not diagnostic["abstained"]
 
-    monkeypatch.setattr(retrieve, "best_scores", lambda qs, chunks: [0.1] * len(chunks))
+    # Just below whatever the navigation floor is configured to (it was a fixed
+    # 0.5 until the 24 Nov 2026 recalibration): below the floor must abstain.
+    below = retrieve.runtime_config.get("nav_min_relevance") - 0.01
+    monkeypatch.setattr(retrieve, "best_scores", lambda qs, chunks: [below] * len(chunks))
     assert retrieve.retrieve_scored(question, k=1) == []
     abstained = retrieve.trace(question)
     assert abstained["final_ids"] == [] and abstained["abstained"]
