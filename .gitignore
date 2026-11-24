@@ -76,7 +76,8 @@ future.md
 phases/
 DEPLOYMENT.md
 CLAUDE.md
-deploy/
+deploy/*
+!deploy/vps/
 
 # ---- Node ----
 node_modules/
