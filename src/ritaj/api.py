@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import (
     adminauth, answer_checks, bodylimit, bootstrap, budget, calendar, chatlog, citations, config,
-    corpus, egress, errors, evaluation, generate, grounding, guardrails, ingest, links, llm,
+    corpus, egress, errors, evaluation, followup, generate, grounding, guardrails, ingest, links, llm,
     navigation, product_info, ratelimit, readiness, redact, runtime_config, source_policy,
     timing, vectorstore, viz,
 )
@@ -905,12 +905,33 @@ def _known_route(req: ChatRequest) -> tuple[str, dict] | None:
     """
     locale = query_language(req.message)
     action = _navigation_for(req)
-    if not action or action.get("matched") != "intent":
+    if action and action.get("matched") == "intent":
+        entry = navigation.get(action["id"])
+        if entry:
+            return entry.directions(locale), action
+    return _followup_route(req)
+
+
+def _followup_route(req: ChatRequest) -> tuple[str, dict] | None:
+    """"Open it" / "افتحها" / "بالعربي" after a page answer: reuse that page.
+
+    Only in navigation-only mode, only for a whole-message referential phrase
+    (followup.py), and only to a page the previous answer named by its reviewed
+    directions. After a generic fallback there is no page to reuse: the
+    student gets the Site Map fallback again, never a guess.
+    """
+    if not settings.navigation_only or not req.history or not followup.is_referential(req.message):
         return None
-    entry = navigation.get(action["id"])
-    if not entry:
-        return None
-    return entry.directions(locale), action
+    locale = followup.requested_locale(req.message) or query_language(req.message)
+    entry = followup.previous_route(_bounded_history(req))
+    if entry is None or navigation.validate_destination(entry.destination) is None:
+        fallback = _site_map_action(req.message)
+        if fallback is None:
+            return None
+        fallback = {**fallback, "matched": "followup_fallback"}
+        return _navigation_fallback(req.message), fallback
+    return entry.directions(locale), {**entry.payload(locale), "confidence": 1.0,
+                                       "matched": "followup"}
 
 
 def _record_known_route(req: ChatRequest, request: Request, answer: str, action: dict) -> None:
@@ -920,7 +941,10 @@ def _record_known_route(req: ChatRequest, request: Request, answer: str, action:
     neither the most common kind of answer nor the phrasings that reached it —
     the evidence needed to tell which aliases students actually use.
     """
-    chatlog.record(req.message, answer, verdict="reviewed_navigation",
+    verdict = {"followup": "followup_navigation",
+               "followup_fallback": "followup_fallback"}.get(action.get("matched"),
+                                                              "reviewed_navigation")
+    chatlog.record(req.message, answer, verdict=verdict,
                    sources=[f"navigation:{action.get('id', '')}"],
                    user=req.user, session=req.session_id, client=req.client,
                    request_id=getattr(request.state, "request_id", ""))

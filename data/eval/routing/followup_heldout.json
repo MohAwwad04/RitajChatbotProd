@@ -1,0 +1,14 @@
+[
+ {"id":"h01","first":"where do I find my final exam schedule?","follow":"open it","expect":["final-exam-schedule"],"kind":"referential"},
+ {"id":"h02","first":"وين اشوف جدولي","follow":"افتحه","expect":["course-schedule"],"kind":"referential"},
+ {"id":"h03","first":"where is the complaints page?","follow":"take me there","expect":["complaints"],"kind":"referential"},
+ {"id":"h04","first":"where do I see published grades?","follow":"and my academic record?","expect":["academic-record"],"kind":"elliptical"},
+ {"id":"h05","first":"وين صفحة المنح","follow":"وطلب التوصية؟","expect":["recommendation-requests"],"kind":"elliptical"},
+ {"id":"h06","first":"where can I apply for student employment?","follow":"what about community work?","expect":["community-work"],"kind":"elliptical"},
+ {"id":"h07","first":"where do I see my grades?","follow":"and what's the weather?","expect":["site-map"],"kind":"trap-offtopic-switch"},
+ {"id":"h08","first":"open course registration","follow":"where is the library books page?","expect":["library-books"],"kind":"trap-new-question"},
+ {"id":"h09","first":"where is the teleportation office?","follow":"open it","expect":["site-map"],"kind":"trap-referential-after-fallback"},
+ {"id":"h10","first":"where are my midterm exams?","follow":"افتحها","expect":["midterm-exams"],"kind":"referential"},
+ {"id":"h11","first":"وين الشكاوي","follow":"والاقتراحات؟","expect":["complaints"],"kind":"elliptical"},
+ {"id":"h12","first":"where do I change my password?","follow":"write me a poem","expect":["site-map"],"kind":"trap-offtopic-switch"}
+]
