@@ -19,7 +19,9 @@ import './styles/chatbot.css'
 // and are wired up here.
 function App() {
   const [lang, setLang] = useState<Lang>('ar')
-  const [view, setView] = useState<ViewId>('home')
+  // Visitors come to ask, so the portal opens on the chat. The dashboard stays
+  // one click away through the chat's back button.
+  const [view, setView] = useState<ViewId>('ask')
   const [darkMode, setDarkMode] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)

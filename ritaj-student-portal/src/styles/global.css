@@ -190,8 +190,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(199, 154, 70
 .page-footer { display: flex; justify-content: space-between; padding: 22px 4px 4px; color: #87968e; font-size: 8px; }
 
 .notifications-panel { position: fixed; z-index: 80; inset-block: 0; inset-inline-start: 0; width: min(390px, 100%); padding: 24px; overflow-y: auto; background: var(--paper); box-shadow: 20px 0 50px rgba(20,45,34,.15); transform: translateX(-105%); transition: transform .28s ease; }
-[dir='ltr'] .notifications-panel { box-shadow: -20px 0 50px rgba(20,45,34,.15); }
-[dir='rtl'] .notifications-panel { transform: translateX(-105%); }
+/* The panel sits on the inline-start edge: left in English, RIGHT in Arabic.
+   Closed, it must slide off that same edge, so RTL moves it right (+105%).
+   Moving it left in RTL parked it on screen, open on every visit. The shadow
+   falls toward the page, away from that edge. */
+[dir='rtl'] .notifications-panel { transform: translateX(105%); box-shadow: -20px 0 50px rgba(20,45,34,.15); }
 .notifications-panel.is-open { transform: translateX(0); }
 .notifications-panel__head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .notifications-panel h2 { margin: 2px 0 0; font-size: 20px; }
