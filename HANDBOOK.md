@@ -7,10 +7,15 @@ Companion documents: [`README.md`](README.md) — what this is and how to run it
 [`STATUS.md`](STATUS.md) — what is broken right now and which decision is
 waiting. §12 lists what these replaced.
 
-> **As of 21 Aug the model call does not work in production.** The Hugging Face
-> container cannot complete a TLS handshake to Cloudflare's API — zero provider
-> calls have ever succeeded from it. Everything else in this handbook is live and
-> verified. See `STATUS.md` before relying on any answer path.
+> **Deployment as of 17 Dec 2026.** Navigation-only (`NAVIGATION_ONLY=1`): the
+> chat path answers with reviewed routes and never calls the LLM. The answer
+> model is `qwen3:0.6b` in a local Ollama inside the container. The vector store
+> is **embedded** (`QDRANT_MODE=embedded`): boot restores the corpus artifact into
+> `/tmp/qdrant`, so the Space depends on no external database. The Qdrant Cloud
+> cluster used until then stopped accepting connections after idling. The web
+> portal is also served at `https://ritaj.awwad.si` through nginx on the OVH VPS
+> (`deploy/vps/README.md`); the extension calls the Space directly.
+> Sections dated August describe the setup of that time.
 
 **Last measured:** 20 August 2026. Every figure below came from running the
 command beside it. Where something is unmeasured, it says so.
@@ -24,8 +29,8 @@ Live at **https://mohawwad04-ritaj-rag.hf.space**, on free tiers, at $0.
 | Component | Where | State |
 |---|---|---|
 | Backend | Hugging Face Space, `cpu-basic` | RUNNING, binds its port in 1.2 s |
-| LLM | Cloudflare Workers AI, `@cf/google/gemma-4-26b-a4b-it` | Answering |
-| Vector DB | Qdrant Cloud free, AWS `us-east-1` | Connected, empty |
+| LLM | `qwen3:0.6b` via local Ollama (Aug: Cloudflare Gemma 4) | Configured; not called in navigation-only mode |
+| Vector DB | Embedded Qdrant in the container, restored from `data/corpus/CURRENT` (until 17 Dec: Qdrant Cloud free) | 27 reviewed route notes |
 | Portal | React, served by FastAPI at `/` | Live |
 | Extension | MV3 side panel, v1.2.0 | Built; Store listing not yet updated |
 | Navigation | 4 reviewed destinations | Live |
@@ -167,7 +172,11 @@ spent twenty minutes building.
 | everything else | variable | publicly viewable on the Space settings page |
 
 An **empty** value clears the setting; an **absent** one leaves it alone. That
-distinction matters: `QDRANT_MODE=remote` requires `QDRANT_PATH` to be empty.
+distinction matters: `QDRANT_MODE=remote` requires `QDRANT_PATH` to be empty, and
+`QDRANT_MODE=embedded` refuses to start while `QDRANT_API_KEY` is set. Production
+runs embedded, so `.env.local` sets `QDRANT_URL`, `QDRANT_API_KEY` and
+`QDRANT_COLLECTION_ALIAS` to empty on purpose: a deploy then deletes them from the
+Space instead of restoring the retired cluster.
 
 ### Traps that have actually bitten
 
@@ -189,7 +198,7 @@ distinction matters: `QDRANT_MODE=remote` requires `QDRANT_PATH` to be empty.
 |---|---|
 | Cloudflare Workers AI | 10,000 neurons/day, no card. ~20 neurons/answer measured, ~44 extrapolated to a 4,000-token prompt → **roughly 200–500 answers/day** |
 | HF Space | 2 vCPU, 16 GB RAM, 50 GB **non-persistent** disk. Sleeps after 48 h idle (`gcTimeout: 172800`) |
-| Qdrant Cloud | 0.5 vCPU, 1 GB RAM, 4 GB disk. **Suspended after 1 week idle, deleted after 4** |
+| Qdrant Cloud | 0.5 vCPU, 1 GB RAM, 4 GB disk. **Suspended after 1 week idle, deleted after 4.** Not used since 17 Dec 2026: the cluster went unreachable after idling, and production now runs embedded |
 
 ### Fallback if the Space becomes ineligible
 
@@ -416,7 +425,7 @@ branch-protected** — the command is in `cowork_ritaj/human-actions.md` §H1.
 | Incident | Action | Recovery |
 |---|---|---|
 | Bad destination | `enabled: false`, redeploy | minutes; the extension's bundled copy still validates |
-| Bad corpus | repoint the Qdrant alias to the previous collection | seconds — the previous collection is kept |
+| Bad corpus | point `data/corpus/CURRENT` at the previous artifact and redeploy (embedded mode); with a remote Qdrant, repoint its alias | one build (embedded); seconds (remote alias) |
 | Bad backend | deploy the previous tagged image | one build |
 | LLM incident or quota | disable generation; navigation stays up | immediate |
 | Suspected secret leak | **revoke first**, rotate, invalidate sessions, then investigate | immediate |

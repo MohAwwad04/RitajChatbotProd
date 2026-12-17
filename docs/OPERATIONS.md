@@ -24,7 +24,7 @@ nobody is paged. It runs advisory in CI and blocking at release
 | Duty | Primary | Backup | Access needed |
 |---|---|---|---|
 | Service uptime, Hugging Face deployment | | | HF write token, Space settings |
-| Qdrant access and local Ollama capacity | | | Qdrant Cloud account, Space settings |
+| Embedded corpus store and local Ollama capacity | | | Space settings, repo write |
 | Corpus corrections and refresh | | | Repo write, content-owner contact |
 | Navigation kill switch | | | Repo write, deploy |
 | Privacy and deletion requests | | | Support inbox, log access |
@@ -79,15 +79,21 @@ and one Arabic and one English question answer correctly.
 
 ### 3.2 Retrieval overload or unavailable Qdrant
 
-The navigation-only release uses a local Ollama model and remote Qdrant. It does
-not spend Cloudflare neurons. Known reviewed phrases resolve without either
-model call; fuzzy route questions need the embedder, reranker, and Qdrant.
+The navigation-only release uses a local Ollama model and an embedded Qdrant
+store (`QDRANT_MODE=embedded`, since 17 Dec 2026). At boot the container copies
+the corpus artifact named by `data/corpus/CURRENT` into `/tmp/qdrant`, so there
+is no external database to fail. Known reviewed phrases resolve without either
+model call; fuzzy route questions need the embedder, reranker, and the store.
 
-1. Check `/ready` and the Space runtime logs for Qdrant or model-load errors.
-2. Check Qdrant Cloud health, collection alias `ritaj_current`, and the expected
-   27-point reviewed route collection.
-3. If the service is overloaded, limit request concurrency or pause rollout.
-   Do not point `ritaj_current` at an unverified collection to recover traffic.
+1. Check `/ready` and the Space runtime logs for corpus-restore or model-load
+   errors. `CORPUS_UNAVAILABLE` means the store could not be opened or was empty.
+2. Check that the Space variables say `QDRANT_MODE=embedded` and that
+   `QDRANT_URL`, `QDRANT_API_KEY` and `QDRANT_COLLECTION_ALIAS` are absent:
+   embedded mode refuses to start with an API key present.
+3. Check the expected 27-point reviewed route collection (`/ready` reports
+   `chunks`).
+4. If the service is overloaded, limit request concurrency or pause rollout.
+   Never switch `CURRENT` to an unverified corpus to recover traffic.
 
 **Recovered when:** `/ready` is 200 and a fuzzy route question reaches the
 correct reviewed destination within the measured latency budget.

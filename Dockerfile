@@ -1,6 +1,8 @@
 # Single-container deploy (Hugging Face Spaces / any Docker host).
 # FastAPI orchestrator + embedder + reranker + embedded Qdrant + student portal.
-# CPU-only. Ollama and its answer model run in this container. Qdrant is remote.
+# CPU-only. Ollama and its answer model run in this container. Qdrant runs
+# embedded: start.sh points it at /tmp/qdrant and boot restores the corpus
+# artifact (data/corpus/CURRENT) into it, so no external database is needed.
 #
 # Pinned by DIGEST, not by tag. `python:3.11-slim` is a moving target: the same
 # Dockerfile built a month apart produces different images, so a rebuild of a
@@ -16,8 +18,11 @@ ENV PYTHONUNBUFFERED=1 \
     # the ~2GB embedder + reranker. Kept under /app so it survives in the layer.
     HF_HOME=/app/.cache/hf \
     HF_HUB_DISABLE_TELEMETRY=1 \
-    # Production requires a separate Qdrant service, supplied at deployment.
-    QDRANT_MODE=remote \
+    # Embedded since 17 Dec 2026: the corpus is 27 reviewed route notes, small
+    # enough to ship inside the image. The Qdrant Cloud free cluster used before
+    # stopped accepting connections after idling. QDRANT_MODE=remote with
+    # QDRANT_URL + QDRANT_API_KEY still works if a server is supplied.
+    QDRANT_MODE=embedded \
     ENVIRONMENT=production \
     # Production serves the prebuilt corpus artifact; embedding at boot is the
     # slow path that caused the launch timeout.

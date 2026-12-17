@@ -36,7 +36,7 @@ flowchart TB
     end
 
     A --> G
-    RET <--> Q[("Qdrant<br/>vector DB")]
+    RET <--> Q[("Qdrant vector DB<br/>(embedded in the container)")]
     OUT --> S
     SM --> S
 ```
@@ -124,7 +124,7 @@ the container never downloads a model at runtime.
 | Web portal | React 18, TypeScript, Vite |
 | Browser client | Chrome extension, Manifest V3, `storage` permission only |
 | Admin console | Login-gated (bcrypt), usage stats, retrieval trace, live tuning |
-| Hosting | Docker on Hugging Face Spaces, Qdrant Cloud, nginx + Let's Encrypt on an OVH VPS |
+| Hosting | Docker on Hugging Face Spaces (Qdrant embedded in the container), nginx + Let's Encrypt on an OVH VPS |
 | Quality | pytest, Node test runner, Playwright end-to-end tests, GitHub Actions with policy, privacy, SBOM and secret-scan gates |
 
 ---
