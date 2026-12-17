@@ -18,7 +18,7 @@ human-reviewed knowledge base. Language-model text is never the source of a link
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
     S([Student]) --> C["Chrome extension<br/>or web portal"]
     C -->|HTTPS| N["nginx<br/>(OVH VPS, ritaj.awwad.si)"]
     N --> A["FastAPI backend<br/>(Docker on Hugging Face Spaces)"]
