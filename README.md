@@ -19,9 +19,11 @@ human-reviewed knowledge base. Language-model text is never the source of a link
 
 ```mermaid
 flowchart TB
-    S([Student]) --> C["Chrome extension<br/>or web portal"]
-    C -->|HTTPS| N["nginx<br/>(OVH VPS, ritaj.awwad.si)"]
-    N --> A["FastAPI backend<br/>(Docker on Hugging Face Spaces)"]
+    S([Student]) --> E["Chrome extension<br/>(popup)"]
+    S --> W["Web portal<br/>ritaj.awwad.si"]
+    W -->|HTTPS| N["nginx reverse proxy<br/>(OVH VPS)"]
+    E -->|HTTPS, direct| A["FastAPI backend<br/>(Docker on Hugging Face Spaces)"]
+    N --> A
 
     subgraph A1 [Answer pipeline inside the backend]
         G[Scope guard] --> R1{Known calendar<br/>question or<br/>exact alias?}
@@ -35,16 +37,17 @@ flowchart TB
 
     A --> G
     RET <--> Q[("Qdrant<br/>vector DB")]
-    OUT --> C
-    SM --> C
+    OUT --> S
+    SM --> S
 ```
 
 **One request, step by step**
 
 1. **Client.** The student asks from the Chrome extension (popup) or the React
    web portal. The client sends the message and the recent turns.
-2. **Edge.** nginx terminates TLS, rate-limits chat per visitor and proxies to
-   the backend.
+2. **Edge.** The extension calls the backend directly. The web portal at
+   `ritaj.awwad.si` goes through nginx, which terminates TLS, rate-limits chat
+   per visitor and proxies to the backend.
 3. **Scope guard.** Requests to act on an account, to see someone else's data,
    or anything harmful or off-topic are declined. If a relevant page exists,
    the reply still points to it so the student can do it themselves.
@@ -177,6 +180,8 @@ held-out set frozen before the code change
 | Questions that should open a page | 23 / 34 correct |
 | Questions that should be declined | 10 / 10 declined |
 | Wrong page opened | 0 |
+| Overall, selected settings | 33 / 44 |
+| Best possible setting on held-out (oracle) | 34 / 44 |
 | Baseline: always answer "Site Map" | 10 / 44 |
 
 Test suite on the latest commit: **680 passed, 3 skipped, 2 expected failures**.
